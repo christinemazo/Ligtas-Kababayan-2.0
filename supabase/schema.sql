@@ -16,10 +16,9 @@ create table if not exists barangays (
   id           serial primary key,
   name         text unique not null,
   municipality text,
-  psgc         bigint,                             
+  psgc         bigint,
   geom         geometry(MultiPolygon, 4326)
 );
-
 
 create table if not exists admins (
   user_id     uuid primary key references auth.users on delete cascade,
@@ -44,7 +43,7 @@ create table if not exists reports (
   id          bigint generated always as identity primary key,
   code        text unique default 'LK-' || to_char(now(), 'YYMM') || '-' || lpad(nextval('report_seq')::text, 4, '0'),
   client_id   uuid unique not null,
-  user_id     uuid references auth.users on delete set null, 
+  user_id     uuid references auth.users on delete set null,
   level       int not null check (level between 1 and 5),
   lat         float8 not null check (lat between -90 and 90),
   lng         float8 not null check (lng between -180 and 180),
@@ -54,7 +53,7 @@ create table if not exists reports (
   head        text default '',
   vul         text[] default '{}',
   descr       text default '',
-  address     text default '',    
+  address     text default '',
   source      text default 'app',
   status      text not null default 'new' check (status in ('new', 'ack', 'done')),
   status_by   uuid references auth.users on delete set null,
@@ -62,36 +61,17 @@ create table if not exists reports (
   created_at  timestamptz default now()
 );
 
-alter table barangays add column if not exists municipality text;
-alter table barangays add column if not exists psgc         bigint;
-alter table barangays alter column municipality drop default;
-alter table admins    add column if not exists role         text not null default 'barangay_admin';
-alter table admins    add column if not exists full_name    text default '';
-alter table admins    add column if not exists created_at   timestamptz default now();
-alter table reports   add column if not exists user_id      uuid references auth.users on delete set null;
-alter table reports   add column if not exists address      text default '';
-alter table reports   add column if not exists status_by    uuid references auth.users on delete set null;
-alter table reports   add column if not exists status_at    timestamptz;
-
-do $$ begin
-  alter table admins add constraint admins_role_chk check (role in ('super_admin', 'barangay_admin'));
-exception when duplicate_object then null; end $$;
-
-do $$ begin
-  alter table admins add constraint admins_barangay_chk check (role = 'super_admin' or barangay_id is not null);
-exception when duplicate_object then null; end $$;
-
 -- =====================================================================
 -- 3. INDEXES
 -- =====================================================================
-create index        if not exists barangays_geom_idx on barangays using gist (geom); 
-create unique index if not exists barangays_psgc_key on barangays (psgc);
+create index        if not exists barangays_geom_idx  on barangays using gist (geom);
+create unique index if not exists barangays_psgc_key  on barangays (psgc);
 create index        if not exists admins_barangay_idx on admins (barangay_id);
-create index        if not exists reports_queue_idx  on reports (barangay_id, status); 
-create index        if not exists reports_user_idx   on reports (user_id, created_at); 
+create index        if not exists reports_queue_idx   on reports (barangay_id, status);
+create index        if not exists reports_user_idx    on reports (user_id, created_at);
 
 -- =====================================================================
--- 4. SECURITY 
+-- 4. SECURITY
 -- =====================================================================
 alter table barangays enable row level security;
 alter table admins    enable row level security;
@@ -166,7 +146,7 @@ end $$;
 -- =====================================================================
 -- 6. CITIZEN FUNCTIONS  (signed-in users only)
 -- =====================================================================
-drop function if exists submit_report(uuid, int, float8, float8, text, text, text, text[], text, uuid);  -- old version
+drop function if exists submit_report(uuid, int, float8, float8, text, text, text, text[], text, uuid);
 drop function if exists submit_report(uuid, int, float8, float8, text, text, text, text[], text);
 
 create or replace function submit_report(
@@ -192,7 +172,7 @@ begin
         where user_id = uid
           and client_id <> p_client_id
           and status <> 'done'
-          and created_at > now() - interval '3 hours')   -- time limit: change here
+          and created_at > now() - interval '3 hours')
   then
     raise exception 'request_ongoing';
   end if;
@@ -228,7 +208,7 @@ grant execute on function update_report_details(uuid, text, text, text, text[], 
 grant execute on function get_report_status(uuid)                                                   to authenticated;
 
 -- =====================================================================
--- 7. ADMIN FUNCTIONS 
+-- 7. ADMIN FUNCTIONS
 -- =====================================================================
 create or replace function add_admin(
   p_email    text,
@@ -294,4 +274,3 @@ end $$;
 
 revoke all on function import_barangays(jsonb, text, text, text) from public, anon, authenticated;
 grant execute on function import_barangays(jsonb, text, text, text) to service_role;
-
