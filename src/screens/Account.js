@@ -37,12 +37,14 @@ function PasswordField({ value, onChangeText, placeholder, label, onSubmitEditin
 }
 
 const TITLES = {
-  in: 'Sign in to send SOS',
+  welcome: 'Welcome!',
+  in: 'Welcome back!',
   up: 'Create your account',
   forgot: 'Forgot your password?',
   reset: 'Reset your password',
 };
 const SUBTITLES = {
+  welcome: 'Sign in or create an account before sending an emergency SOS request.',
   in: 'An account is needed to send a rescue request. You sign in once and the app remembers you.',
   up: 'An account is needed to send a rescue request. You sign in once and the app remembers you.',
   forgot: 'Enter the email of your account. We will send you a code to set a new password.',
@@ -50,13 +52,13 @@ const SUBTITLES = {
 };
 
 // Sign in, create an account, or reset a forgotten password. Needed before an SOS can be sent.
-export default function Account({ onDone, onBack }) {
-  const [mode, setMode] = useState('in'); // 'in' | 'up' | 'forgot' (ask for email) | 'reset' (code + new password)
+export default function Account({ onDone, onBack, onShelters, initialMode = 'welcome' }) {
+  const [mode, setMode] = useState(initialMode); // 'welcome' | 'in' | 'up' | 'forgot' | 'reset'
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
-  const [verified, setVerified] = useState(false); // true once the code was accepted, so a retry does not reuse it
+  const [verified, setVerified] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
@@ -122,7 +124,7 @@ export default function Account({ onDone, onBack }) {
       }
       await setNewPassword(password);
       setBusy(false);
-      onDone(); // the person is signed in with the new password
+      onDone();
     } catch (e) {
       setBusy(false);
       setError(e.message);
@@ -139,6 +141,17 @@ export default function Account({ onDone, onBack }) {
         </View>
 
         <Card>
+          {/* ----- welcome landing screen ----- */}
+          {mode === 'welcome' && (
+            <>
+              <Btn title="Create Account" onPress={() => goMode('up')} />
+              <Btn kind="sec" title="Login" onPress={() => goMode('in')} style={s.mt8} />
+              {onShelters && (
+                <Btn kind="sec" title="Find an evacuation shelter" onPress={onShelters} style={s.mt8} />
+              )}
+            </>
+          )}
+
           {/* ----- sign in / create account ----- */}
           {(mode === 'in' || mode === 'up') && (
             <>
@@ -261,10 +274,9 @@ export default function Account({ onDone, onBack }) {
           )}
         </Card>
 
-        <Text style={[st.small, { marginBottom: 12 }]}>
-          If you are in immediate danger, call 911 or your local emergency hotline first.
-        </Text>
-        <Btn kind="sec" title="Back to home" onPress={onBack} />
+        {mode !== 'welcome' && (
+          <Btn kind="sec" title="Back" onPress={() => (onBack ? onBack() : goMode('welcome'))} />
+        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );

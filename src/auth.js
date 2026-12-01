@@ -13,11 +13,11 @@ const REGISTER = [
 ];
 
 const register = (message = '') =>
-  FRIENDLY.find(([pattern]) => pattern.test(message))?.[1] || message || 'An unexpected error occurred. Please try again.';
+  REGISTER.find(([pattern]) => pattern.test(message))?.[1] || message || 'An unexpected error occurred. Please try again.';
 
 // Every Supabase call below uses this: if there is an error, throw it with a friendly message.
 function check(error) {
-  if (error) throw new Error(friendly(error.message));
+  if (error) throw new Error(register(error.message));
 }
 
 // Registers an account and signs in. The full name is stored on the account to pre-fill the SOS form.
