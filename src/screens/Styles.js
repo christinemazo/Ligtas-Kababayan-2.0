@@ -74,7 +74,8 @@ export const st = StyleSheet.create({
   refId: { color: T.navy, fontSize: 17, fontWeight: '900', marginTop: 6 },
 
   // ---------- Progress steps ----------
-  step: { flexDirection: 'row', alignItems: 'flex-start' },
+  stepRow: { flexDirection: 'row', alignItems: 'flex-start' },
+  stepRailCol: { alignItems: 'center', marginRight: 12 },
   stepDot: {
     width: 32,
     height: 32,
@@ -82,9 +83,16 @@ export const st = StyleSheet.create({
     backgroundColor: T.track,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
   },
   stepDotDone: { backgroundColor: T.green },
+  stepLine: {
+    width: 3,
+    height: 16,
+    backgroundColor: T.track,
+    marginTop: 4,
+    borderRadius: 2,
+  },
+  stepLineDone: { backgroundColor: T.green },
   stepText: { flex: 1, paddingTop: 5, fontSize: 14 },
 
   // ---------- Home ----------
@@ -94,18 +102,70 @@ export const st = StyleSheet.create({
     borderRadius: 18,
     marginBottom: 18,
   },
+  userBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    marginBottom: 14,
+  },
+  userLabel: {
+    color: T.headerText,
+    fontSize: 13,
+    fontWeight: '700',
+    flex: 1,
+    marginRight: 8,
+  },
+  signOutPill: {
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  signOutText: {
+    color: T.white,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  miniStepsRow: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 12,
+  },
+  miniStepCol: {
+    flex: 1,
+  },
+  miniStepBar: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: T.border,
+  },
+  miniStepBarDone: {
+    backgroundColor: T.green,
+  },
+  miniStepText: {
+    marginTop: 4,
+    textAlign: 'center',
+  },
   sosHalo: {
     backgroundColor: T.redSoft,
-    borderRadius: 100,
-    padding: 12,
+    borderRadius: 112,
+    padding: 14,
     marginTop: 20,
     marginBottom: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(198,40,40,0.16)',
   },
   sosButton: {
-    width: 150,
-    height: 150,
-    borderRadius: 75,
+    width: 160,
+    height: 160,
+    borderRadius: 80,
     backgroundColor: T.red,
+    borderWidth: 4,
+    borderColor: 'rgba(255,255,255,0.35)',
     justifyContent: 'center',
     alignItems: 'center',
     elevation: 5,
@@ -123,13 +183,108 @@ export const st = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  linkContent: {
+    flex: 1,
+    paddingRight: 10,
+  },
   linkTitle: { color: T.navy, fontSize: 17, fontWeight: '800' },
   chevron: { color: T.blue, fontSize: 26, fontWeight: '800' },
 
-  // ---------- Request Rescue (Sos) ----------
+  // ---------- Account / Welcome ----------
+  authScroll: {
+    flexGrow: 1,
+    paddingBottom: 30,
+  },
+  authHero: {
+    backgroundColor: T.navy,
+    paddingTop: 28,
+    paddingBottom: 38,
+    paddingHorizontal: 22,
+    borderBottomLeftRadius: 30,
+    borderBottomRightRadius: 30,
+    alignItems: 'center',
+  },
+  authBadge: {
+    width: 64,
+    height: 64,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,201,40,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  authBadgeText: {
+    color: T.yellow,
+    fontSize: 24,
+    fontWeight: '900',
+  },
+  authCardWrap: {
+    paddingHorizontal: 18,
+    marginTop: -20,
+  },
+  authCard: {
+    backgroundColor: T.white,
+    borderRadius: 20,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: T.border,
+    elevation: 3,
+  },
+  passBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  passInput: {
+    flex: 1,
+    fontSize: 16,
+    color: T.navy,
+    paddingVertical: 12,
+  },
+  passToggle: {
+    paddingLeft: 10,
+    paddingVertical: 8,
+  },
+  forgotLinkWrap: {
+    alignSelf: 'flex-end',
+    paddingVertical: 10,
+  },
+  forgotLinkText: {
+    color: T.blue,
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  errorText: {
+    color: T.red,
+    marginTop: 12,
+  },
+  infoText: {
+    color: T.green,
+    marginBottom: 4,
+  },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 16,
+    gap: 10,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: T.border,
+  },
+  quickShelterBtn: {
+    backgroundColor: T.blueSoft,
+    borderRadius: 12,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
 
-  // New {
-    topBar: {
+  // ---------- Request Rescue (Sos) ----------
+  topBar: {
     backgroundColor: T.navy,
     paddingHorizontal: 14,
     paddingTop: 8,
@@ -138,18 +293,14 @@ export const st = StyleSheet.create({
     borderBottomRightRadius: 16,
   },
   topRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
-  // }
-  
   topEyebrow: {
     color: T.yellow,
     fontSize: 11,
     fontWeight: '900',
     letterSpacing: 1.5,
   },
-  topTitle: { color: T.white, fontSize: 18, fontWeight: '900' }, // New
-
-  // New {
-    searchBar: {
+  topTitle: { color: T.white, fontSize: 18, fontWeight: '900' },
+  searchBar: {
     backgroundColor: T.white,
     borderRadius: 12,
     minHeight: 42,
@@ -164,8 +315,6 @@ export const st = StyleSheet.create({
     borderRadius: 9,
     marginLeft: 5,
   },
-  // }
-  
   results: {
     marginHorizontal: 16,
     marginTop: 8,
@@ -234,6 +383,10 @@ export const st = StyleSheet.create({
     marginRight: 12,
   },
   levelNumOn: { backgroundColor: T.red },
+  levelBody: { flex: 1 },
+  levelTitle: { color: T.navy, fontSize: 15, fontWeight: '900' },
+  levelHint: { marginTop: 4 },
+  levelHintOn: { color: T.red, fontWeight: '800' },
   radio: {
     width: 22,
     height: 22,
@@ -245,9 +398,7 @@ export const st = StyleSheet.create({
   },
   radioOn: { borderColor: T.red },
   radioDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: T.red },
-
-  // New {
-    footer: {
+  footer: {
     backgroundColor: T.white,
     borderTopWidth: 1,
     borderTopColor: T.border,
@@ -262,10 +413,9 @@ export const st = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  // }
   sendBtnOff: { backgroundColor: T.disabled },
-  
-  sendText: { color: T.white, fontSize: 16, fontWeight: '900', letterSpacing: 1.2 }, // New
+  sendText: { color: T.white, fontSize: 16, fontWeight: '900', letterSpacing: 1.2 },
+
   // ---------- Sent form ----------
   smsBox: {
     backgroundColor: T.blueSoft,

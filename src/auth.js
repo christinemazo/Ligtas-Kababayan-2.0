@@ -39,18 +39,14 @@ export const signOut = () => sb.auth.signOut();
 
 // ----- Password recovery (3 steps, no web link required) -----
 
-// Step 1: email a one-time code. Supabase answers the same whether or not the email has an account,
-// so nobody can use this to find out who is registered.
 export async function sendResetCode(email) {
   check((await sb.auth.resetPasswordForEmail(email)).error);
 }
 
-// Step 2: check the code. If it is right, Supabase signs the person in for the next step.
 export async function verifyResetCode(email, code) {
   check((await sb.auth.verifyOtp({ email, token: code, type: 'recovery' })).error);
 }
 
-// Step 3: save the new password on the signed-in account.
 export async function setNewPassword(password) {
   check((await sb.auth.updateUser({ password })).error);
 }

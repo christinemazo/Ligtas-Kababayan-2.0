@@ -1,6 +1,6 @@
 import 'react-native-url-polyfill/auto';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, BackHandler, Pressable, Text, View } from 'react-native';
+import { AppState, BackHandler, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -104,13 +104,32 @@ export default function App() {
   }, [patchMine]);
 
   const openSos = () => {
-    if (!user) return;
+    if (!user) {
+      setScr('home');
+      return;
+    }
     if (isOpen(mineRef.current)) {
       toast('You already have an open request. Showing its status.');
       setScr('sent');
     } else {
       setScr('sos');
     }
+  };
+
+  const openStatus = () => {
+    if (!user) {
+      setScr('home');
+      return;
+    }
+    setScr('sent');
+  };
+
+  const openShelters = () => {
+    if (!user) {
+      setScr('home');
+      return;
+    }
+    setScr('shelters');
   };
 
   const handleSignOut = async () => {
@@ -129,6 +148,10 @@ export default function App() {
 
   // ----- SOS flow -----
   const sendNow = async (level, loc) => {
+    if (!user) {
+      setScr('home');
+      return;
+    }
     const previous = mineRef.current;
     const profile = JSON.parse((await AsyncStorage.getItem('lk_profile')) || '{}');
     const report = {
@@ -142,7 +165,15 @@ export default function App() {
       vul: [],
       desc: loc.label || '',
     };
-    mineRef.current = { ...report, id: null, status: 'new', error: null, sending: true, createdAt: Date.now(), userId: user?.id };
+    mineRef.current = {
+      ...report,
+      id: null,
+      status: 'new',
+      error: null,
+      sending: true,
+      createdAt: Date.now(),
+      userId: user.id,
+    };
     setMine(mineRef.current);
     saveMine(mineRef.current);
     setScr('sent');
@@ -177,6 +208,7 @@ export default function App() {
   };
 
   const saveDetails = async (d) => {
+    if (!user || !mineRef.current) return;
     const m = mineRef.current;
     patchMine(m.clientId, d);
     await AsyncStorage.setItem('lk_profile', JSON.stringify({ name: d.name, phone: d.phone }));
@@ -207,7 +239,7 @@ export default function App() {
   useEffect(() => NetInfo.addEventListener((state) => setOffline(state.isConnected === false)), []);
 
   useEffect(() => {
-    if ((scr !== 'sent' && scr !== 'home') || !mine?.id) return;
+    if (!user || (scr !== 'sent' && scr !== 'home') || !mine?.id) return;
     const id = mine.clientId;
     const timer = setInterval(async () => {
       if (AppState.currentState !== 'active') return;
@@ -219,7 +251,7 @@ export default function App() {
       }
     }, 8000);
     return () => clearInterval(timer);
-  }, [scr, mine?.id, mine?.clientId, patchMine]);
+  }, [user, scr, mine?.id, mine?.clientId, patchMine]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -232,15 +264,14 @@ export default function App() {
 
   if (!authReady) return null;
 
-  // Require Welcome -> Create Account / Login before reaching Home & SOS
-  if (!user && scr !== 'shelters') {
+  // Require an account before viewing SOS status, sending SOS, or viewing evacuation shelters
+  if (!user) {
     return (
       <SafeAreaProvider>
         <SafeAreaView style={s.root}>
           <StatusBar style="dark" />
           <Account
             initialMode="welcome"
-            onShelters={() => setScr('shelters')}
             onDone={() => setScr('home')}
           />
           {msg ? (
@@ -265,23 +296,21 @@ export default function App() {
 
         {scr === 'home' && user && (
           <View style={s.bannerWrap}>
-            <Pressable onPress={handleSignOut} accessibilityRole="button">
-              <Text style={{ color: '#62758A', fontSize: 13, textAlign: 'right' }}>
-                {`Signed in as ${user.email}  ·  Sign out`}
-              </Text>
-            </Pressable>
+            <Text style={s.muted} onPress={handleSignOut}>
+              {`Signed in as ${user.email} · Sign out`}
+            </Text>
           </View>
         )}
-        {scr === 'home' && (
+        {scr === 'home' && user && (
           <Home
-            mine={user && mine?.userId === user.id ? mine : null}
+            mine={mine?.userId === user.id ? mine : null}
             onSos={openSos}
-            onShelters={() => setScr('shelters')}
-            onStatus={() => setScr('sent')}
+            onShelters={openShelters}
+            onStatus={openStatus}
           />
         )}
-        {scr === 'sos' && <Sos onBack={() => setScr('home')} onSend={sendSOS} />}
-        {scr === 'sent' && mine && (
+        {scr === 'sos' && user && <Sos onBack={() => setScr('home')} onSend={sendSOS} />}
+        {scr === 'sent' && user && mine && (
           <Sent
             key={mine.clientId}
             mine={mine}
@@ -290,7 +319,7 @@ export default function App() {
             onHome={() => setScr('home')}
           />
         )}
-        {scr === 'shelters' && <Shelters onBack={() => setScr('home')} />}
+        {scr === 'shelters' && user && <Shelters onBack={() => setScr('home')} />}
 
         {msg ? (
           <View style={s.toast}>

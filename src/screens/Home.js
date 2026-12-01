@@ -1,15 +1,12 @@
-import { Pressable, ScrollView, Text, View } from 'react-native'; // NEW: added ScrollView
-// Card and s = shared components and styles from ui.js
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Card, s } from '../ui';
-import { STATUS, STEPS } from '../constants'; // NEW
-// T = theme colours, st = styles used by the four screens (styles.js)
+import { STATUS, STEPS } from '../constants';
 import { T, st } from './Styles';
 
-// NEW: the status card, shown only after an SOS was sent
 function StatusCard({ mine, onPress }) {
-  const failed = !!mine.error;                              // server refused it
-  const sent = !!mine.id;                                   // server gave a reference code
-  const reached = Math.max(0, STATUS.indexOf(mine.status)); // 0 = new, 1 = ack, 2 = done
+  const failed = !!mine.error;
+  const sent = !!mine.id;
+  const reached = Math.max(0, STATUS.indexOf(mine.status));
 
   const title = failed
     ? 'SOS NOT SENT'
@@ -35,77 +32,66 @@ function StatusCard({ mine, onPress }) {
       accessibilityLabel="View SOS request status"
       style={({ pressed }) => [
         st.statusBox,
-        { backgroundColor: bg, opacity: pressed ? 0.8 : 1 },
+        { backgroundColor: bg },
+        pressed && s.pressed,
       ]}
     >
       <Text style={[st.statusTag, { color }]}>YOUR SOS REQUEST</Text>
       <Text style={st.statusTitle}>{title}</Text>
-      <Text style={[st.body, { marginTop: 6 }]}>{sub}</Text>
+      <Text style={[st.body, s.mt6]}>{sub}</Text>
 
-      {/* Three progress bars: Sent, Received, Rescued */}
       {sent && (
-        <View style={{ flexDirection: 'row', gap: 6, marginTop: 12 }}>
+        <View style={st.miniStepsRow}>
           {STEPS.map((step, i) => (
-            <View key={step} style={{ flex: 1 }}>
-              <View
-                style={{
-                  height: 6,
-                  borderRadius: 3,
-                  backgroundColor: i <= reached ? T.green : T.border,
-                }}
-              />
-              <Text style={[st.tiny, { marginTop: 4, textAlign: 'center' }]}>
-                {step}
-              </Text>
+            <View key={step} style={st.miniStepCol}>
+              <View style={[st.miniStepBar, i <= reached && st.miniStepBarDone]} />
+              <Text style={[st.tiny, st.miniStepText]}>{step}</Text>
             </View>
           ))}
         </View>
       )}
-
-      <Text style={[st.small, { marginTop: 10, color, fontWeight: '800' }]}>
-        Tap to view details ›
-      </Text>
     </Pressable>
   );
 }
 
-// mine = the SOS sent from this phone (null before any SOS)
-// onSos / onShelters / onStatus = open the SOS, shelters, or status screen (from App.js)
-export default function Home({ mine, onSos, onShelters, onStatus }) { // NEW: mine, onStatus
+export default function Home({ mine, user, onSignOut, onSos, onShelters, onStatus }) {
+  const displayName = user?.user_metadata?.full_name || user?.email || 'Citizen';
+
   return (
     <ScrollView contentContainerStyle={s.pad}>
       <View style={st.homeHeader}>
+        {user && (
+          <View style={st.userBar}>
+            <Text style={st.userLabel} numberOfLines={1}>{displayName}</Text>
+            <Pressable onPress={onSignOut} hitSlop={8} accessibilityRole="button" style={st.signOutPill}>
+              <Text style={st.signOutText}>Sign out</Text>
+            </Pressable>
+          </View>
+        )}
+
         <Text style={st.eyebrow}>EMERGENCY RESPONSE</Text>
         <Text style={st.title}>LigtasKababayan</Text>
         <Text style={st.subtitle}>
-          Your safety matters. Request rescue or find a nearby evacuation
-          shelter.
+          Your safety matters. Request rescue or find a nearby evacuation shelter.
         </Text>
       </View>
 
-      {/* NEW: status card, only exists after an SOS was sent */}
       {mine && <StatusCard mine={mine} onPress={onStatus} />}
 
-      {/* Card holding the SOS button */}
       <Card style={s.cardCenter}>
         <Text style={s.h2}>Need rescue?</Text>
-        <Text style={[s.muted, { textAlign: 'center' }]}>
+        <Text style={s.muted}>
           Request emergency assistance if you are affected by flooding.
         </Text>
 
-        {/* Pale red circle around the button */}
         <View style={st.sosHalo}>
           <Pressable
             onPress={onSos}
             accessibilityRole="button"
             accessibilityLabel="Request emergency rescue"
-            // "pressed" is true while the finger is down: the button fades and shrinks slightly
             style={({ pressed }) => [
               st.sosButton,
-              {
-                opacity: pressed ? 0.8 : 1,
-                transform: [{ scale: pressed ? 0.96 : 1 }],
-              },
+              pressed && s.pressed,
             ]}
           >
             <Text style={st.sosText}>SOS</Text>
@@ -113,44 +99,33 @@ export default function Home({ mine, onSos, onShelters, onStatus }) { // NEW: mi
           </Pressable>
         </View>
 
-        {/* Warning against misuse */}
-        <Text style={[st.tiny, { textAlign: 'center', lineHeight: 18 }]}>
-          Use SOS only when emergency assistance is needed. Provide accurate
-          details.
+        <Text style={st.tiny}>
+          Use SOS only when emergency assistance is needed. Provide accurate details.
         </Text>
       </Card>
 
-      {/* Tappable row that opens the shelters screen */}
       <Pressable
         onPress={onShelters}
         accessibilityRole="button"
-        style={({ pressed }) => [st.linkRow, { opacity: pressed ? 0.75 : 1 }]}
+        style={({ pressed }) => [st.linkRow, pressed && s.pressed]}
       >
-        {/* flex: 1 lets the text take all space except the arrow */}
-        <View style={{ flex: 1, paddingRight: 10 }}>     
-          <Text style={st.linkTitle}>
-            Find an evacuation shelter
-          </Text>
-          
-          <Text style={[st.small, { marginTop: 5 }]}>
+        <View style={st.linkContent}>
+          <Text style={st.linkTitle}>Find an evacuation shelter</Text>
+          <Text style={[st.small, s.mt6]}>
             View available shelters and safe locations.
           </Text>
         </View>
-        
-        {/* Arrow on the right */}
         <Text style={st.chevron}>›</Text>
       </Pressable>
 
-      {/* Yellow reminder box */}
-      <View style={[st.note, st.noteYellow, { marginTop: 18 }]}>
+      <View style={[st.note, st.noteYellow, s.mt12]}>
         <Text style={[st.noteTitle, { color: T.yellowText }]}>
           FLOOD SAFETY REMINDER
         </Text>
         <Text style={st.noteBody}>
-          Avoid walking or driving through floodwater. Follow official
-          evacuation instructions and move to higher ground when advised.
+          Avoid walking or driving through floodwater. Follow official evacuation instructions and move to higher ground when advised.
         </Text>
       </View>
-    </ScrollView> // NEW: was </View>
+    </ScrollView>
   );
 }

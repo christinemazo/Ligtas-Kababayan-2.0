@@ -10,9 +10,9 @@ import { T, st } from './Styles';
 function PasswordField({ value, onChangeText, placeholder, label, onSubmitEditing }) {
   const [show, setShow] = useState(false);
   return (
-    <View style={[s.input, { flexDirection: 'row', alignItems: 'center', paddingVertical: 0 }]}>
+    <View style={[s.input, st.passBox]}>
       <TextInput
-        style={{ flex: 1, fontSize: 16, color: T.navy, paddingVertical: 12 }}
+        style={st.passInput}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
@@ -28,7 +28,7 @@ function PasswordField({ value, onChangeText, placeholder, label, onSubmitEditin
         hitSlop={10}
         accessibilityRole="button"
         accessibilityLabel={show ? 'Hide password' : 'Show password'}
-        style={{ paddingLeft: 10, paddingVertical: 8 }}
+        style={st.passToggle}
       >
         <Ionicons name={show ? 'eye-off' : 'eye'} size={22} color={T.muted} />
       </Pressable>
@@ -43,22 +43,23 @@ const TITLES = {
   forgot: 'Forgot your password?',
   reset: 'Reset your password',
 };
+
 const SUBTITLES = {
-  welcome: 'Sign in or create an account before sending an emergency SOS request.',
-  in: 'An account is needed to send a rescue request. You sign in once and the app remembers you.',
-  up: 'An account is needed to send a rescue request. You sign in once and the app remembers you.',
+  welcome: 'Sign in or create an account to access rescue requests, status updates, and evacuation shelters.',
+  in: 'An account is needed to use the app. You sign in once and the app remembers you.',
+  up: 'An account is needed to use the app. You sign in once and the app remembers you.',
   forgot: 'Enter the email of your account. We will send you a code to set a new password.',
   reset: 'Enter the code from your email and choose a new password.',
 };
 
-// Sign in, create an account, or reset a forgotten password. Needed before an SOS can be sent.
-export default function Account({ onDone, onBack, onShelters, initialMode = 'welcome' }) {
-  const [mode, setMode] = useState(initialMode); // 'welcome' | 'in' | 'up' | 'forgot' | 'reset'
+// Sign in, create an account, or reset a forgotten password before accessing app features.
+export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
+  const [mode, setMode] = useState(initialMode); // 'welcome' | 'in' | 'up' | 'forgot' (ask for email) | 'reset' (code + new password)
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
-  const [verified, setVerified] = useState(false);
+  const [verified, setVerified] = useState(false); // true once the code was accepted, so a retry does not reuse it
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
@@ -124,7 +125,7 @@ export default function Account({ onDone, onBack, onShelters, initialMode = 'wel
       }
       await setNewPassword(password);
       setBusy(false);
-      onDone();
+      onDone(); // the person is signed in with the new password
     } catch (e) {
       setBusy(false);
       setError(e.message);
@@ -133,7 +134,7 @@ export default function Account({ onDone, onBack, onShelters, initialMode = 'wel
 
   return (
     <KeyboardAvoidingView style={s.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={[s.pad, { paddingBottom: 30 }]} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[s.pad, st.authScroll]} keyboardShouldPersistTaps="handled">
         <View style={st.header}>
           <Text style={st.eyebrow}>LIGTAS KABABAYAN</Text>
           <Text style={st.title}>{TITLES[mode]}</Text>
@@ -146,9 +147,6 @@ export default function Account({ onDone, onBack, onShelters, initialMode = 'wel
             <>
               <Btn title="Create Account" onPress={() => goMode('up')} />
               <Btn kind="sec" title="Login" onPress={() => goMode('in')} style={s.mt8} />
-              {onShelters && (
-                <Btn kind="sec" title="Find an evacuation shelter" onPress={onShelters} style={s.mt8} />
-              )}
             </>
           )}
 
@@ -193,12 +191,12 @@ export default function Account({ onDone, onBack, onShelters, initialMode = 'wel
               />
 
               {!creating && (
-                <Pressable onPress={() => goMode('forgot')} accessibilityRole="button" style={{ alignSelf: 'flex-end', paddingVertical: 10 }}>
-                  <Text style={{ color: T.blue, fontWeight: '700', fontSize: 14 }}>Forgot password?</Text>
+                <Pressable onPress={() => goMode('forgot')} accessibilityRole="button" style={st.forgotLinkWrap}>
+                  <Text style={st.forgotLinkText}>Forgot password?</Text>
                 </Pressable>
               )}
 
-              {!!error && <Text style={[st.body, { color: T.red, marginTop: 12 }]}>{error}</Text>}
+              {!!error && <Text style={[st.body, st.errorText]}>{error}</Text>}
 
               <Btn
                 title={busy ? 'Please wait...' : creating ? 'Create account' : 'Sign in'}
@@ -232,7 +230,7 @@ export default function Account({ onDone, onBack, onShelters, initialMode = 'wel
                 onSubmitEditing={sendCode}
               />
 
-              {!!error && <Text style={[st.body, { color: T.red, marginTop: 12 }]}>{error}</Text>}
+              {!!error && <Text style={[st.body, st.errorText]}>{error}</Text>}
 
               <Btn title={busy ? 'Please wait...' : 'Send code'} onPress={sendCode} disabled={busy} style={s.mt12} />
               <Btn kind="sec" title="Back to sign in" onPress={() => goMode('in')} style={s.mt8} />
@@ -242,7 +240,7 @@ export default function Account({ onDone, onBack, onShelters, initialMode = 'wel
           {/* ----- forgot password: code + new password ----- */}
           {mode === 'reset' && (
             <>
-              {!!info && <Text style={[st.body, { color: T.green, marginBottom: 4 }]}>{info}</Text>}
+              {!!info && <Text style={[st.body, st.infoText]}>{info}</Text>}
 
               <Text style={s.label}>Code from your email</Text>
               <TextInput
@@ -266,7 +264,7 @@ export default function Account({ onDone, onBack, onShelters, initialMode = 'wel
                 onSubmitEditing={resetPassword}
               />
 
-              {!!error && <Text style={[st.body, { color: T.red, marginTop: 12 }]}>{error}</Text>}
+              {!!error && <Text style={[st.body, st.errorText]}>{error}</Text>}
 
               <Btn title={busy ? 'Please wait...' : 'Save new password'} onPress={resetPassword} disabled={busy} style={s.mt12} />
               <Btn kind="sec" title="Send a new code" onPress={() => goMode('forgot')} style={s.mt8} />
