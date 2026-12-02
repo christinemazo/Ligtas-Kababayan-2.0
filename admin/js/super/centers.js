@@ -1,6 +1,6 @@
 // Super admin > Evacuation centers: update any center, ADD new ones, and REMOVE centers.
 import { sb } from "../api.js";
-import { bindActions, esc, fetchShelters, isEditing, shelterCard } from "../shared.js";
+import { bindActions, esc, fetchShelters, isEditing, shelterCard } from "../Shared.js";
 import { barangayList, filterBar } from "./filter.js";
 
 export async function mountCenters(el, params) {
@@ -35,19 +35,47 @@ export async function mountCenters(el, params) {
       sorted.map((s) => shelterCard(s, { canEdit: true, showWhere: !scope })).join("") ||
       '<p class="empty">No evacuation centers yet.</p>';
 
-    // Add a "Remove" button next to each "Update" button for Head Admin
-    sorted.forEach((s, idx) => {
-      const card = q("#list").children[idx];
-      const updateBtn = card?.querySelector("button");
-      if (!updateBtn || card.querySelector("[data-del]")) return;
+    // Attach a compact "Remove" button inline next to each "Update" button
+    const updateBtns = Array.from(q("#list").querySelectorAll("button")).filter(
+      (btn) => !btn.dataset.del
+    );
+
+    updateBtns.forEach((updateBtn, idx) => {
+      const s = sorted[idx];
+      if (!s || updateBtn.parentElement?.querySelector("[data-del]")) return;
 
       const delBtn = document.createElement("button");
       delBtn.type = "button";
-      delBtn.className = "btn";
       delBtn.dataset.del = s.id;
       delBtn.textContent = "Remove";
-      delBtn.style.marginLeft = "6px";
-      delBtn.style.background = "#e0312b";
+      Object.assign(delBtn.style, {
+        width: "auto",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        marginLeft: "8px",
+        padding: "5px 10px",
+        fontSize: "12px",
+        fontWeight: "600",
+        lineHeight: "1.2",
+        color: "#f87171",
+        background: "rgba(224, 49, 43, 0.14)",
+        border: "1px solid rgba(248, 113, 113, 0.35)",
+        borderRadius: "6px",
+        cursor: "pointer",
+        transition: "background 0.15s ease, border-color 0.15s ease",
+      });
+
+      delBtn.onmouseenter = () => {
+        if (!delBtn.disabled) {
+          delBtn.style.background = "rgba(224, 49, 43, 0.28)";
+          delBtn.style.borderColor = "rgba(248, 113, 113, 0.65)";
+        }
+      };
+      delBtn.onmouseleave = () => {
+        delBtn.style.background = "rgba(224, 49, 43, 0.14)";
+        delBtn.style.borderColor = "rgba(248, 113, 113, 0.35)";
+      };
 
       delBtn.onclick = async () => {
         if (!confirm(`Remove "${s.name}"? This cannot be undone.`)) return;
