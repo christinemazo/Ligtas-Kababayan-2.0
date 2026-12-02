@@ -1,239 +1,250 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage'; // phone storage for the saved copy
-import { Btn, Card, s } from '../ui';
-import { getShelters } from '../api'; // loads shelters from the server
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { BottomSheet, FadeBar } from '../ui';
+import { getShelters } from '../api';
 import { T, st } from './Styles';
 
-// onBack = return to the home screen
 export default function Shelters({ onBack }) {
-  const [list, setList] = useState([]);          // the shelters to show
-  const [loading, setLoading] = useState(true);  // true until loading finishes
-  const [offline, setOffline] = useState(false); // true if fresh data could not be loaded
+  const [list, setList] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [filter, setFilter] = useState('');
 
-  // Runs once when the screen opens
+  const load = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await getShelters();
+      setList(data || []);
+    } catch {
+      setError('Could not load evacuation shelters. Check your internet connection.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    let alive = true; // becomes false when the screen closes, so we stop updating it
-
-    // An async function that runs immediately (useEffect itself cannot be async)
-    (async () => {
-      // Step 1: show the saved copy right away (works with no internet)
-      try {
-        const cached = await AsyncStorage.getItem('lk_shelters');
-        if (cached && alive) setList(JSON.parse(cached));
-      } catch {
-        // Ignore cache errors and try fetching fresh data.
-      }
-
-      // Step 2: ask the server for fresh data
-      try {
-        const fresh = await getShelters();
-        if (alive) {
-          setList(fresh);
-          setOffline(false);
-        }
-        // Save it for next time
-        await AsyncStorage.setItem('lk_shelters', JSON.stringify(fresh));
-      } catch {
-        // Could not reach the server: keep the saved copy and show the offline note
-        if (alive) setOffline(true);
-      } finally {
-        if (alive) setLoading(false);
-      }
-    })();
-
-    // Cleanup when the screen closes
-    return () => {
-      alive = false;
-    };
+    load();
   }, []);
 
-  // How many shelters still have free space (capacity minus occupied is above 0)
-  const availableCount = list.filter(
-    (sh) => Number(sh.capacity) - Number(sh.occupied) > 0
-  ).length;
+  const filtered = list.filter((item) => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      item.name.toLowerCase().includes(q) ||
+      (item.barangay || '').toLowerCase().includes(q)
+    );
+  });
+
+  const openCount = list.filter((s) => s.occupied < s.capacity).length;
+  const totalSlots = list.reduce(
+    (sum, s) => sum + Math.max(0, s.capacity - s.occupied),
+    0
+  );
+
+  const sheetHeader = (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 19, fontWeight: '800', color: '#202124' }}>
+          Evacuation Shelters
+        </Text>
+        <Text style={{ fontSize: 12, color: '#5F6368', marginTop: 2 }}>
+          Drag down to view map · Live safe center capacity
+        </Text>
+      </View>
+
+      <View
+        style={{
+          backgroundColor: '#E8F0FE',
+          paddingHorizontal: 10,
+          paddingVertical: 5,
+          borderRadius: 16,
+        }}
+      >
+        <Text style={{ color: '#1A73E8', fontSize: 12, fontWeight: '700' }}>
+          {openCount} Open · {totalSlots} Slots
+        </Text>
+      </View>
+    </View>
+  );
 
   return (
-    <ScrollView contentContainerStyle={[s.pad, { paddingBottom: 30 }]}>
-      {/* Header banner with two number boxes */}
-      <View style={st.header}>
-        <Text style={st.eyebrow}>LIGTAS KABABAYAN</Text>
-        <Text style={st.title}>Evacuation Centers</Text>
-        <Text style={st.subtitle}>
-          Find a listed evacuation center and check its recorded occupancy
-          information.
-        </Text>
+    <View style={{ flex: 1 }} pointerEvents="box-none">
+      {/* Top Floating Google Maps Search & Back Pill */}
+      <FadeBar style={st.gmapsTopArea}>
+        <View style={st.gmapsNavPill}>
+          <Pressable
+            onPress={onBack}
+            hitSlop={10}
+            style={st.gmapsBackCircle}
+            accessibilityRole="button"
+            accessibilityLabel="Back to map"
+          >
+            <Ionicons name="arrow-back" size={22} color="#202124" />
+          </Pressable>
 
-        <View style={st.statRow}>
-          <View style={st.statBox}>
-            <Text style={st.label}>TOTAL CENTERS</Text>
-            <Text style={[st.statNum, { color: T.navy }]}>{list.length}</Text>
-          </View>
-          <View style={st.statBox}>
-            <Text style={st.label}>WITH SPACE LEFT</Text>
-            <Text style={[st.statNum, { color: T.green }]}>
-              {availableCount}
-            </Text>
-          </View>
+          <TextInput
+            style={[st.gmapsSearchInput, { marginLeft: 10 }]}
+            placeholder="Filter shelters or barangay..."
+            placeholderTextColor="#5F6368"
+            value={filter}
+            onChangeText={setFilter}
+            accessibilityLabel="Filter evacuation shelters"
+          />
+
+          {filter.length > 0 && (
+            <Pressable onPress={() => setFilter('')} hitSlop={8} style={{ paddingHorizontal: 6 }}>
+              <Ionicons name="close-circle" size={18} color="#80868B" />
+            </Pressable>
+          )}
+
+          <Pressable
+            onPress={load}
+            hitSlop={8}
+            style={{ paddingHorizontal: 8 }}
+            accessibilityLabel="Refresh shelters"
+          >
+            <Ionicons name="refresh" size={20} color="#1A73E8" />
+          </Pressable>
         </View>
-      </View>
+      </FadeBar>
 
-      <Btn kind="sec" title="Back to home" onPress={onBack} style={s.mb10} />
-
-      {/* Yellow note when the data could not be refreshed */}
-      {offline && (
-        <View style={[st.note, st.noteYellow]}>
-          <Text style={[st.noteTitle, { color: T.yellowText }]}>
-            Offline mode
-          </Text>
-          <Text style={st.noteBody}>
-            {/* Different message depending on whether a saved copy exists */}
-            {list.length > 0
-              ? 'Showing the last saved shelter information. Occupancy may have changed.'
-              : 'Could not load shelter information. Connect to the internet and reopen this page.'}
-          </Text>
-        </View>
-      )}
-
-      <View style={[st.between, { alignItems: 'center', marginBottom: 12 }]}>
-        <Text style={st.h2}>Available centers</Text>
-        <Text style={st.tiny}>{list.length} listed</Text>
-      </View>
-
-      {/* Loading message: only while loading and nothing is shown yet */}
-      {loading && list.length === 0 && (
-        <Card>
-          <Text style={[st.h3, { fontSize: 15 }]}>
-            Loading shelter information...
-          </Text>
-          <Text style={[s.muted, { marginTop: 6 }]}>
-            Checking saved and current shelter data.
-          </Text>
-        </Card>
-      )}
-
-      {/* Empty message: finished loading but there is nothing to show */}
-      {!loading && list.length === 0 && (
-        <Card>
-          <View style={{ alignItems: 'center', paddingVertical: 18 }}>
-            <Text style={{ fontSize: 38 }}>⌂</Text>
-            <Text style={[st.h3, { marginTop: 10, textAlign: 'center' }]}>
-              No shelters listed yet
-            </Text>
-            <Text
-              style={[st.body, { color: T.muted, textAlign: 'center', marginTop: 8 }]}
-            >
-              Connect to the internet to load evacuation center information. If
-              you need help now, contact your local emergency service.
-            </Text>
-          </View>
-        </Card>
-      )}
-
-      {/* One card per shelter */}
-      {list.map((sh) => {
-        // Turn values into safe numbers (never negative, 0 if missing)
-        const capacity = Math.max(0, Number(sh.capacity) || 0);
-        const occupied = Math.max(0, Number(sh.occupied) || 0);
-        const left = Math.max(0, capacity - occupied); // free spaces
-        // Percent full, capped at 100; 0 if capacity is 0 (avoids dividing by zero)
-        const pct =
-          capacity > 0
-            ? Math.min(100, Math.round((occupied / capacity) * 100))
-            : 0;
-        const full = left <= 0;
-        const color = full ? T.red : T.green;
-
-        // Time of the last update, shown as hours:minutes ("Unknown" if the date is invalid)
-        const d = sh.updated ? new Date(sh.updated) : null;
-        const updated =
-          d && !Number.isNaN(d.getTime())
-            ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-            : 'Unknown';
-
-        return (
-          <Card key={sh.id} style={{ marginBottom: 14 }}>
-            {/* Top row: name and barangay on the left, FULL / SPACE LEFT tag on the right */}
-            <View style={[st.between, { alignItems: 'flex-start', gap: 10 }]}>
-              <View style={{ flex: 1 }}>
-                <Text style={st.h3}>{sh.name}</Text>
-                <Text style={[st.small, { marginTop: 5 }]}>{sh.barangay}</Text>
-              </View>
-              <View
-                style={[
-                  st.pill,
-                  { backgroundColor: full ? T.redSoft : T.greenSoft },
-                ]}
+      {/* Swipeable Google Maps Bottom Sheet for Shelters */}
+      <BottomSheet header={sheetHeader} expandedRatio={0.75} collapsedHeight={115} startExpanded>
+        {({ isExpanded }) =>
+          loading ? (
+            <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+              <ActivityIndicator size="large" color="#1A73E8" />
+              <Text style={{ color: '#5F6368', fontSize: 13, marginTop: 10 }}>
+                Loading evacuation centers...
+              </Text>
+            </View>
+          ) : error ? (
+            <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+              <Ionicons name="cloud-offline-outline" size={32} color="#D93025" />
+              <Text style={{ color: '#3C4043', fontSize: 14, textAlign: 'center', marginTop: 8 }}>
+                {error}
+              </Text>
+              <Pressable
+                onPress={load}
+                style={[st.gmapsSecPill, { marginTop: 12, flex: 0, paddingHorizontal: 20 }]}
               >
-                <Text style={[st.pillText, { color }]}>
-                  {full ? 'FULL' : 'SPACE LEFT'}
-                </Text>
-              </View>
+                <Ionicons name="refresh" size={16} color="#1A73E8" />
+                <Text style={st.gmapsSecPillText}>Try again</Text>
+              </Pressable>
             </View>
-
-            {/* Middle row: "occupied / capacity" and the number of spaces remaining */}
-            <View
-              style={{ flexDirection: 'row', alignItems: 'center', marginTop: 18, marginBottom: 10 }}
+          ) : (
+            <ScrollView
+              scrollEnabled={isExpanded}
+              style={{ flex: 1, marginTop: 8 }}
+              contentContainerStyle={{ paddingBottom: 24 }}
+              showsVerticalScrollIndicator
             >
-              <View style={{ flex: 1 }}>
-                <Text style={st.label}>RECORDED OCCUPANCY</Text>
-                <Text style={[st.h2, { fontSize: 22, marginTop: 4 }]}>
-                  {occupied}
-                  <Text style={{ color: T.muted, fontSize: 14, fontWeight: '500' }}>
-                    {' '}/ {capacity}
-                  </Text>
+              {filtered.length === 0 ? (
+                <Text style={{ color: '#5F6368', textAlign: 'center', paddingVertical: 24 }}>
+                  No evacuation shelters match your search.
                 </Text>
-              </View>
-              <View style={{ alignItems: 'flex-end' }}>
-                <Text style={{ color, fontSize: 20, fontWeight: '900' }}>
-                  {left}
-                </Text>
-                <Text style={{ color: T.muted, fontSize: 11 }}>
-                  spaces remaining
-                </Text>
-              </View>
-            </View>
+              ) : (
+                filtered.map((item) => {
+                  const cap = Math.max(1, item.capacity || 0);
+                  const occ = Math.max(0, item.occupied || 0);
+                  const full = occ >= item.capacity;
+                  const pct = Math.min(100, Math.round((occ / cap) * 100));
+                  const remaining = Math.max(0, (item.capacity || 0) - occ);
 
-            {/* Progress bar. Colour: red at 90%+, amber at 70%+, otherwise blue */}
-            <View style={st.bar}>
-              <View
-                style={[
-                  st.barFill,
-                  {
-                    width: `${pct}%`,
-                    backgroundColor:
-                      pct >= 90 ? T.red : pct >= 70 ? '#D99A00' : T.blue,
-                  },
-                ]}
-              />
-            </View>
+                  return (
+                    <View
+                      key={item.id}
+                      style={{
+                        backgroundColor: '#F8F9FA',
+                        borderWidth: 1,
+                        borderColor: '#E8EAED',
+                        borderRadius: 16,
+                        padding: 14,
+                        marginBottom: 10,
+                      }}
+                    >
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'flex-start',
+                          justifyContent: 'space-between',
+                        }}
+                      >
+                        <View style={{ flex: 1, paddingRight: 8 }}>
+                          <Text style={{ fontSize: 16, fontWeight: '700', color: '#202124' }}>
+                            {item.name}
+                          </Text>
+                          {!!item.barangay && (
+                            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 3 }}>
+                              <Ionicons name="location-outline" size={14} color="#5F6368" />
+                              <Text style={{ fontSize: 12, color: '#5F6368', marginLeft: 3 }}>
+                                Brgy. {item.barangay}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
 
-            {/* Bottom row: percent and last update time */}
-            <View style={[st.between, { marginTop: 8 }]}>
-              <Text style={st.tiny}>{pct}% occupied</Text>
-              <Text style={st.tiny}>Updated {updated}</Text>
-            </View>
-          </Card>
-        );
-      })}
+                        <View
+                          style={[
+                            st.pill,
+                            { backgroundColor: full ? T.redSoft : T.greenSoft },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              st.pillText,
+                              { color: full ? T.red : T.green },
+                            ]}
+                          >
+                            {full ? 'FULL' : `${remaining} LEFT`}
+                          </Text>
+                        </View>
+                      </View>
 
-      {/* Advice before travelling */}
-      <View style={[st.note, st.noteBlue, { marginTop: 4 }]}>
-        <Text style={[st.noteTitle, { color: T.navy }]}>
-          Before going to a shelter
-        </Text>
-        <Text style={st.noteBody}>
-          Follow official evacuation instructions and verify the shelter's
-          availability with local authorities when possible. Occupancy
-          information may change.
-        </Text>
-      </View>
+                      {/* Capacity Progress Bar */}
+                      <View style={[st.bar, { marginTop: 10, marginBottom: 6 }]}>
+                        <View
+                          style={[
+                            st.barFill,
+                            {
+                              width: `${pct}%`,
+                              backgroundColor: full ? T.red : pct > 80 ? T.yellow : T.green,
+                            },
+                          ]}
+                        />
+                      </View>
 
-      {/* Explains the * next to "spaces remaining" */}
-      <Text style={[st.tiny, { fontSize: 11, lineHeight: 17, textAlign: 'center', marginBottom: 10 }]}>
-        *Remaining spaces are estimated from the recorded capacity and
-        occupancy data. Confirm current availability with shelter staff.
-      </Text>
-    </ScrollView>
+                      <View style={st.between}>
+                        <Text style={{ fontSize: 12, color: '#5F6368' }}>
+                          Occupied: {occ} / {item.capacity}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: '700',
+                            color: full ? T.red : T.green,
+                          }}
+                        >
+                          {pct}% full
+                        </Text>
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
+          )
+        }
+      </BottomSheet>
+    </View>
   );
 }

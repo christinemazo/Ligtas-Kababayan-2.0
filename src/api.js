@@ -51,6 +51,16 @@ export async function updateDetails(clientId, d) {
   if (error) fail(error);
 }
 
+// Marks the user's SOS as 'done' (Rescued) when the citizen confirms they are safe.
+export async function confirmRescued(clientId) {
+  const { error } = await withTimeout(
+    sb.rpc('mark_report_rescued', {
+      p_client_id: clientId,
+    })
+  );
+  if (error) fail(error);
+}
+
 // Asks the server for the current status of the SOS: 'new', 'ack' or 'done'.
 export async function getStatus(clientId) {
   const { data, error } = await withTimeout(sb.rpc('get_report_status', { p_client_id: clientId }));

@@ -1,18 +1,19 @@
 import 'react-native-url-polyfill/auto';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, BackHandler, Text, View } from 'react-native';
+import { AppState, BackHandler, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import * as Crypto from 'expo-crypto';
 
-import { getStatus, submitReport, updateDetails } from './src/api';
+import { confirmRescued, getStatus, submitReport, updateDetails } from './src/api';
 import { enqueue, startAutoFlush, updateQueued } from './src/queue';
 import { failKind } from './src/constants';
 import { sb } from './src/supabase';
 import { signOut as authSignOut } from './src/auth';
 import { Note, s } from './src/ui';
+import MapPicker from './src/MapPicker';
 import Home from './src/screens/Home';
 import Sos from './src/screens/Sos';
 import Sent from './src/screens/Sent';
@@ -27,6 +28,8 @@ const saveMine = (m) => AsyncStorage.setItem('lk_active', JSON.stringify(m)).cat
 
 export default function App() {
   const [scr, setScr] = useState('home'); // home | sos | sent | shelters
+  const [loc, setLoc] = useState(null);
+  const [pinnedManual, setPinnedManual] = useState(false);
   const [mine, setMine] = useState(null);
   const [offline, setOffline] = useState(false);
   const [msg, setMsg] = useState('');
@@ -51,7 +54,6 @@ export default function App() {
     saveMine(mineRef.current);
   }, []);
 
-  // Load saved session on startup and listen for login/logout changes
   useEffect(() => {
     sb.auth.getSession().then(({ data }) => {
       setUser(data.session?.user ?? null);
@@ -103,6 +105,11 @@ export default function App() {
     })();
   }, [patchMine]);
 
+  const handleMapPick = useCallback((c) => {
+    setPinnedManual(true);
+    setLoc({ lat: c.lat, lng: c.lng, src: 'pin' });
+  }, []);
+
   const openSos = () => {
     if (!user) {
       setScr('home');
@@ -146,8 +153,7 @@ export default function App() {
     toast('Signed out');
   };
 
-  // ----- SOS flow -----
-  const sendNow = async (level, loc) => {
+  const sendNow = async (level, currentLoc) => {
     if (!user) {
       setScr('home');
       return;
@@ -157,13 +163,13 @@ export default function App() {
     const report = {
       clientId: Crypto.randomUUID(),
       level,
-      lat: loc.lat,
-      lng: loc.lng,
+      lat: currentLoc.lat,
+      lng: currentLoc.lng,
       name: profile.name || user?.user_metadata?.full_name || '',
       phone: profile.phone || '',
       head: '',
       vul: [],
-      desc: loc.label || '',
+      desc: currentLoc.label || '',
     };
     mineRef.current = {
       ...report,
@@ -197,11 +203,11 @@ export default function App() {
     }
   };
 
-  const sendSOS = async (level, loc) => {
+  const sendSOS = async (level, currentLoc) => {
     if (sendingRef.current) return;
     sendingRef.current = true;
     try {
-      await sendNow(level, loc);
+      await sendNow(level, currentLoc);
     } finally {
       sendingRef.current = false;
     }
@@ -222,6 +228,29 @@ export default function App() {
       toast('Details sent');
     } catch {
       toast('Could not send. Try again.');
+    }
+  };
+
+  const handleRescued = async () => {
+    if (!user || !mineRef.current) return;
+    const m = mineRef.current;
+    try {
+      if (m.id) {
+        await confirmRescued(m.clientId);
+      } else {
+        const rawQ = await AsyncStorage.getItem('lk_queue');
+        if (rawQ) {
+          const filtered = JSON.parse(rawQ).filter((item) => item.clientId !== m.clientId);
+          await AsyncStorage.setItem('lk_queue', JSON.stringify(filtered));
+        }
+      }
+      mineRef.current = null;
+      setMine(null);
+      await AsyncStorage.removeItem('lk_active').catch(() => {});
+      setScr('home');
+      toast('Glad you are safe! Your SOS has been marked as Rescued.');
+    } catch (e) {
+      toast(`Could not confirm rescue: ${e?.message || 'Check your signal'}`);
     }
   };
 
@@ -264,12 +293,15 @@ export default function App() {
 
   if (!authReady) return null;
 
-  // Require an account before viewing SOS status, sending SOS, or viewing evacuation shelters
   if (!user) {
     return (
       <SafeAreaProvider>
-        <SafeAreaView style={s.root}>
+        <SafeAreaView style={[s.root, { backgroundColor: 'transparent' }]}>
           <StatusBar style="dark" />
+          <View style={StyleSheet.absoluteFill} pointerEvents="none">
+            <MapPicker loc={loc} onPick={() => {}} />
+          </View>
+
           <Account
             initialMode="welcome"
             onDone={() => setScr('home')}
@@ -286,35 +318,47 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={s.root}>
+      <SafeAreaView style={[s.root, { backgroundColor: 'transparent' }]}>
         <StatusBar style="dark" />
+        {/* Interactive full-screen Google Maps base layer */}
+        <View style={StyleSheet.absoluteFill}>
+          <MapPicker loc={loc} onPick={handleMapPick} />
+        </View>
+
         {offline && (
-          <View style={s.bannerWrap}>
+          <View style={[s.bannerWrap, { backgroundColor: 'transparent', zIndex: 20 }]}>
             <Note>No internet. You can still send SOS. It is saved on your phone and sent when signal returns.</Note>
           </View>
         )}
 
         {scr === 'home' && user && (
-          <View style={s.bannerWrap}>
-            <Text style={s.muted} onPress={handleSignOut}>
-              {`Signed in as ${user.email} · Sign out`}
-            </Text>
-          </View>
-        )}
-        {scr === 'home' && user && (
           <Home
             mine={mine?.userId === user.id ? mine : null}
+            user={user}
+            onSignOut={handleSignOut}
+            loc={loc}
+            setLoc={setLoc}
+            pinnedManual={pinnedManual}
+            setPinnedManual={setPinnedManual}
             onSos={openSos}
             onShelters={openShelters}
             onStatus={openStatus}
+            onRescued={handleRescued}
           />
         )}
-        {scr === 'sos' && user && <Sos onBack={() => setScr('home')} onSend={sendSOS} />}
+        {scr === 'sos' && user && (
+          <Sos
+            loc={loc}
+            onBack={() => setScr('home')}
+            onSend={sendSOS}
+          />
+        )}
         {scr === 'sent' && user && mine && (
           <Sent
             key={mine.clientId}
             mine={mine}
             onSave={saveDetails}
+            onRescued={handleRescued}
             onTryAgain={() => setScr('sos')}
             onHome={() => setScr('home')}
           />

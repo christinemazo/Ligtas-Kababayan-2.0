@@ -1,5 +1,16 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Animated,
+  Dimensions,
+  Easing,
+  PanResponder,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+const SCREEN_H = Dimensions.get('window').height;
 
 // ==========================================
 // LIGTAS KABABAYAN
@@ -90,7 +101,7 @@ export const s = StyleSheet.create({
 
   screen: {
     flex: 1,
-    backgroundColor: C.bg,
+    backgroundColor: 'transparent',
   },
 
   pad: {
@@ -148,17 +159,13 @@ export const s = StyleSheet.create({
   // ---------- CARDS ----------
 
   card: {
-    backgroundColor: C.card,
+    backgroundColor: 'rgba(255, 255, 255, 0.90)',
     borderWidth: 1,
     borderColor: C.bd,
     borderRadius: 14,
     padding: 16,
     marginBottom: 14,
-
-    // Android shadow
     elevation: 2,
-
-    // iOS shadow
     shadowColor: '#102A43',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.06,
@@ -268,13 +275,13 @@ export const s = StyleSheet.create({
 
   root: {
     flex: 1,
-    backgroundColor: C.bg,
+    backgroundColor: 'transparent',
   },
 
   bannerWrap: {
     paddingHorizontal: 14,
     paddingTop: 6,
-    backgroundColor: C.bg,
+    backgroundColor: 'transparent',
   },
 
   toast: {
@@ -319,9 +326,7 @@ export const s = StyleSheet.create({
     borderColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-
     elevation: 8,
-
     shadowColor: C.sos,
     shadowOffset: { width: 0, height: 5 },
     shadowOpacity: 0.3,
@@ -562,6 +567,47 @@ export const s = StyleSheet.create({
     color: C.tx,
     fontSize: 14,
   },
+
+  // ---------- SWIPEABLE BOTTOM SHEET ----------
+
+  sheet: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 18,
+    paddingBottom: 16,
+    elevation: 18,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
+  },
+
+  sheetDragZone: {
+    width: '100%',
+    paddingTop: 10,
+    paddingBottom: 6,
+  },
+
+  sheetHandleWrap: {
+    alignItems: 'center',
+    paddingBottom: 10,
+  },
+
+  sheetHandle: {
+    width: 44,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: '#BDC1C6',
+  },
+
+  sheetContent: {
+    flex: 1,
+  },
 });
 
 // Keep existing exports for compatibility.
@@ -641,3 +687,184 @@ export const Chip = ({ label, on, onPress }) => (
     </Text>
   </Pressable>
 );
+
+// Smooth fade-in wrapper for top floating bars when switching screens
+export function FadeBar({ children, style }) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const shift = useRef(new Animated.Value(-8)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 180,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(shift, {
+        toValue: 0,
+        duration: 180,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [opacity, shift]);
+
+  return (
+    <Animated.View
+      pointerEvents="box-none"
+      style={[
+        style,
+        {
+          opacity,
+          transform: [{ translateY: shift }],
+        },
+      ]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+export function BottomSheet({
+  header,
+  children,
+  expandedRatio = 0.72,
+  collapsedHeight = 145,
+  startExpanded = true,
+}) {
+  const expandedH = Math.round(SCREEN_H * expandedRatio);
+  const maxDrop = Math.max(60, expandedH - collapsedHeight);
+
+  const [isExpanded, setIsExpanded] = useState(startExpanded);
+  const isExpandedRef = useRef(startExpanded);
+
+  const translateY = useRef(
+    new Animated.Value(startExpanded ? 0 : maxDrop)
+  ).current;
+  const dragStartY = useRef(startExpanded ? 0 : maxDrop);
+  const maxDropRef = useRef(maxDrop);
+  maxDropRef.current = maxDrop;
+
+  useEffect(() => {
+    const target = isExpandedRef.current ? 0 : maxDrop;
+    translateY.setValue(target);
+    dragStartY.current = target;
+  }, [expandedH]);
+
+  const snapTo = (target) => {
+    const opening = target === 0;
+    dragStartY.current = target;
+    isExpandedRef.current = opening;
+    setIsExpanded(opening);
+
+    Animated.spring(translateY, {
+      toValue: target,
+      damping: 26,
+      stiffness: 260,
+      mass: 0.85,
+      overshootClamping: true,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  // Drag handler for the top header + handle bar
+  const headerPan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, g) =>
+        Math.abs(g.dy) > 3 && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => {
+        translateY.stopAnimation((val) => {
+          dragStartY.current = val;
+        });
+      },
+      onPanResponderMove: (_, g) => {
+        const limit = maxDropRef.current;
+        const next = Math.min(limit, Math.max(0, dragStartY.current + g.dy));
+        translateY.setValue(next);
+      },
+      onPanResponderRelease: (_, g) => {
+        const limit = maxDropRef.current;
+        const finalY = dragStartY.current + g.dy;
+        if (g.vy > 0.25) {
+          snapTo(limit);
+        } else if (g.vy < -0.25) {
+          snapTo(0);
+        } else if (finalY > limit * 0.45) {
+          snapTo(limit);
+        } else {
+          snapTo(0);
+        }
+      },
+    })
+  ).current;
+
+  // When collapsed, dragging up anywhere on the card smoothly expands it
+  const bodyPan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, g) =>
+        !isExpandedRef.current &&
+        Math.abs(g.dy) > 4 &&
+        Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => {
+        translateY.stopAnimation((val) => {
+          dragStartY.current = val;
+        });
+      },
+      onPanResponderMove: (_, g) => {
+        const limit = maxDropRef.current;
+        const next = Math.min(limit, Math.max(0, dragStartY.current + g.dy));
+        translateY.setValue(next);
+      },
+      onPanResponderRelease: (_, g) => {
+        const limit = maxDropRef.current;
+        const finalY = dragStartY.current + g.dy;
+        if (g.vy < -0.2 || finalY < limit * 0.7) {
+          snapTo(0);
+        } else {
+          snapTo(limit);
+        }
+      },
+    })
+  ).current;
+
+  const toggle = () => {
+    const limit = maxDropRef.current;
+    snapTo(isExpandedRef.current ? limit : 0);
+  };
+
+  return (
+    <Animated.View
+      style={[
+        s.sheet,
+        {
+          height: expandedH,
+          transform: [{ translateY }],
+        },
+      ]}
+    >
+      {/* Draggable + Tappable Header Zone */}
+      <View {...headerPan.panHandlers} style={s.sheetDragZone}>
+        <Pressable
+          onPress={toggle}
+          hitSlop={14}
+          style={s.sheetHandleWrap}
+          accessibilityRole="button"
+          accessibilityLabel="Tap or drag to resize sheet"
+        >
+          <View style={s.sheetHandle} />
+        </Pressable>
+        {header}
+      </View>
+
+      {/* Body Zone (also draggable up when collapsed) */}
+      <View {...bodyPan.panHandlers} style={s.sheetContent}>
+        {typeof children === 'function' ? children({ isExpanded }) : children}
+      </View>
+    </Animated.View>
+  );
+}
