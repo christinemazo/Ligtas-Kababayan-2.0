@@ -1,4 +1,4 @@
-// Super admin > Evacuation centers: update any center and ADD new ones.
+// Super admin > Evacuation centers: update any center, ADD new ones, and REMOVE centers.
 import { sb } from "../api.js";
 import { bindActions, esc, fetchShelters, isEditing, shelterCard } from "../shared.js";
 import { barangayList, filterBar } from "./filter.js";
@@ -34,6 +34,37 @@ export async function mountCenters(el, params) {
     q("#list").innerHTML =
       sorted.map((s) => shelterCard(s, { canEdit: true, showWhere: !scope })).join("") ||
       '<p class="empty">No evacuation centers yet.</p>';
+
+    // Add a "Remove" button next to each "Update" button for Head Admin
+    sorted.forEach((s, idx) => {
+      const card = q("#list").children[idx];
+      const updateBtn = card?.querySelector("button");
+      if (!updateBtn || card.querySelector("[data-del]")) return;
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn";
+      delBtn.dataset.del = s.id;
+      delBtn.textContent = "Remove";
+      delBtn.style.marginLeft = "6px";
+      delBtn.style.background = "#e0312b";
+
+      delBtn.onclick = async () => {
+        if (!confirm(`Remove "${s.name}"? This cannot be undone.`)) return;
+        delBtn.disabled = true;
+        delBtn.textContent = "Removing...";
+        const { error } = await sb.from("shelters").delete().eq("id", s.id);
+        if (error) {
+          alert(error.message);
+          delBtn.disabled = false;
+          delBtn.textContent = "Remove";
+          return;
+        }
+        load();
+      };
+
+      updateBtn.insertAdjacentElement("afterend", delBtn);
+    });
   }
 
   q("#sadd").onclick = async () => {
