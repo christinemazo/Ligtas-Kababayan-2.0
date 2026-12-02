@@ -30,23 +30,36 @@ const metres = (a, b) =>
 
 async function reverseName(l) {
   const url =
-    `${NOMINATIM}/reverse?format=jsonv2&addressdetails=1&zoom=16` +
+    `${NOMINATIM}/reverse?format=jsonv2&addressdetails=1&zoom=18` +
     `&accept-language=en&lat=${l.lat}&lon=${l.lng}`;
 
   const res = await fetch(url, { headers: UA });
   if (!res.ok) throw new Error('reverse failed');
 
-  const a = (await res.json()).address || {};
+  const data = await res.json();
+  const a = data.address || {};
+
+  // Prioritize specific barangay tags before broader district tags like "City Proper"
+  const candidates = [
+    a.quarter,
+    a.village,
+    a.neighbourhood,
+    a.hamlet,
+    a.suburb,
+  ].filter(Boolean);
+
   const brgy =
-    a.suburb ||
-    a.village ||
-    a.neighbourhood ||
-    a.quarter ||
-    a.hamlet ||
+    candidates.find((x) => x.toLowerCase() !== 'city proper') ||
+    candidates[0] ||
     '';
+
+  const street = a.road || '';
   const city = a.city || a.town || a.municipality || '';
   const area = a.county || a.state_district || a.state || '';
-  const name = [brgy, city, area].filter(Boolean).join(', ');
+
+  const name = [street, brgy, city, area]
+    .filter((part, idx, arr) => part && arr.indexOf(part) === idx)
+    .join(', ');
 
   if (!name) throw new Error('no name');
   return name;
