@@ -199,13 +199,29 @@ create or replace function get_report_status(p_client_id uuid)
 returns text language sql security definer set search_path = public as
 $$ select status from reports where client_id = p_client_id and user_id = (select auth.uid()) $$;
 
+create or replace function mark_report_rescued(p_client_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  update reports
+     set status = 'done'
+   where client_id = p_client_id
+     and user_id = (select auth.uid())
+     and status = 'ack';
+
+  if not found then
+    raise exception 'not_acknowledged_yet';
+  end if;
+end $$;
+
 -- Signed-in users only (nothing here is open to anonymous callers)
 revoke all on function submit_report(uuid, int, float8, float8, text, text, text, text[], text) from public, anon;
 revoke all on function update_report_details(uuid, text, text, text, text[], text)               from public, anon;
 revoke all on function get_report_status(uuid)                                                   from public, anon;
+revoke all on function mark_report_rescued(uuid)                                                 from public, anon;
 grant execute on function submit_report(uuid, int, float8, float8, text, text, text, text[], text) to authenticated;
 grant execute on function update_report_details(uuid, text, text, text, text[], text)               to authenticated;
 grant execute on function get_report_status(uuid)                                                   to authenticated;
+grant execute on function mark_report_rescued(uuid)                                                 to authenticated;
 
 -- =====================================================================
 -- 7. ADMIN FUNCTIONS
