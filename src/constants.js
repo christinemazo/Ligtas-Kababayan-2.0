@@ -9,7 +9,7 @@ export const LEVELS = [
   { k: 5, n: 'Head / Submerged', d: 'Critical' },
 ];
 // Choices for "People with you"
-export const HEADS = ['1-5', '6-10', '11-20', '20+'];
+export const HEADS = ['1-15', '16-30', '31-45', '46-55', '56-65', '66-75'];
 // Choices for "Anyone needing extra assistance?" (vulnerable groups)
 export const VULS = ['Senior', 'PWD', 'Child/Infant', 'Pregnant', 'Injured'];
 // The three statuses stored in the database, in order
