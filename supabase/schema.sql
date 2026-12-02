@@ -113,12 +113,17 @@ drop policy if exists super_insert_shelters on shelters;
 create policy super_insert_shelters on shelters for insert to authenticated
   with check (is_super());
 
+drop policy if exists super_delete_shelters on shelters;
+create policy super_delete_shelters on shelters for delete to authenticated
+  using (is_super());
+
 revoke update on reports  from authenticated;
 revoke update on shelters from authenticated;
 grant  update (status, address)      on reports  to authenticated;
 grant  update (occupied, updated_at) on shelters to authenticated;
 revoke insert, delete on shelters from authenticated;
 grant  insert (name, barangay_id, capacity) on shelters to authenticated;
+grant  delete on shelters to authenticated;
 grant  usage, select on sequence shelters_id_seq to authenticated;
 
 create or replace function stamp_report_status()
