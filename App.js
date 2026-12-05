@@ -7,7 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import * as Crypto from 'expo-crypto';
 
-import { confirmRescued, getStatus, submitReport, updateDetails } from './src/api';
+import { confirmRescued, getActiveReport, getStatus, submitReport, updateDetails } from './src/api';
 import { enqueue, startAutoFlush, updateQueued } from './src/queue';
 import { STRINGS, failKind } from './src/constants';
 import { sb } from './src/supabase';
@@ -115,50 +115,66 @@ export default function App() {
     return () => sub.remove();
   }, []);
 
+  // Restore active SOS from local storage AND Supabase whenever userId signs in
   useEffect(() => {
+    if (!userId) {
+      setReady(true);
+      return;
+    }
+
+    let cancelled = false;
     (async () => {
       try {
         const raw = await AsyncStorage.getItem('lk_active');
         const saved = raw ? JSON.parse(raw) : null;
-        if (saved?.clientId && saved.userId && !saved.error && saved.status !== 'done') {
+
+        if (saved?.clientId && saved.userId === userId && !saved.error && saved.status !== 'done') {
           if (saved.status === 'ack') {
             notifiedAckRef.current = saved.clientId;
           }
           mineRef.current = { ...saved, sending: false };
-          setMine(mineRef.current);
-          if (saved.id) {
-            getStatus(saved.clientId)
-              .then((st) => {
-                if (st === 'done' && mineRef.current?.clientId === saved.clientId) {
-                  mineRef.current = null;
-                  setMine(null);
-                  AsyncStorage.removeItem('lk_active').catch(() => {});
-                } else if (st) {
-                  const prevStatus = mineRef.current?.status;
-                  patchMine(saved.clientId, { status: st });
-                  if (st === 'ack' && prevStatus !== 'ack') {
-                    notifyRescuerOnTheWay(saved.clientId);
-                  }
-                }
-              })
-              .catch(() => {});
+          if (!cancelled) setMine(mineRef.current);
+        } else {
+          // Clear any stale error ('SOS Not Sent') or foreign-user cache
+          mineRef.current = null;
+          if (!cancelled) setMine(null);
+          AsyncStorage.removeItem('lk_active').catch(() => {});
+        }
+
+        // Sync with Supabase so signing back in restores any open ('new' or 'ack') SOS
+        const remote = await getActiveReport(userId).catch(() => null);
+        if (cancelled) return;
+
+        if (remote) {
+          if (remote.status === 'ack') {
+            notifiedAckRef.current = remote.clientId;
           }
-        } else if (saved) {
+          mineRef.current = remote;
+          setMine(remote);
+          saveMine(remote);
+        } else if (mineRef.current?.id) {
+          mineRef.current = null;
+          notifiedAckRef.current = null;
+          setMine(null);
           AsyncStorage.removeItem('lk_active').catch(() => {});
         }
       } catch {
-        // unreadable saved data
+        // ignore storage errors
       }
-      setReady(true);
+      if (!cancelled) setReady(true);
     })();
-  }, [patchMine, notifyRescuerOnTheWay]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   const handleMapPick = useCallback((c) => {
     setPinnedManual(true);
     setLoc({ lat: c.lat, lng: c.lng, src: 'pin' });
   }, []);
 
-  const openSos = () => {
+  const openSos = async () => {
     if (!user) {
       setScr('home');
       return;
@@ -166,9 +182,22 @@ export default function App() {
     if (isOpen(mineRef.current)) {
       toast('You already have an open request. Showing its status.');
       setScr('sent');
-    } else {
-      setScr('sos');
+      return;
     }
+    // Check Supabase before opening SOS form in case an open report exists remotely
+    const remote = await getActiveReport(user.id).catch(() => null);
+    if (remote) {
+      if (remote.status === 'ack') {
+        notifiedAckRef.current = remote.clientId;
+      }
+      mineRef.current = remote;
+      setMine(remote);
+      saveMine(remote);
+      toast('You already have an open request. Showing its status.');
+      setScr('sent');
+      return;
+    }
+    setScr('sos');
   };
 
   const openStatus = () => {
@@ -238,10 +267,26 @@ export default function App() {
       patchMine(report.clientId, { id: res.report_code, sending: false });
     } catch (e) {
       if (e.permanent) {
-        if (failKind(e) === 'ongoing' && previous && !previous.error) {
-          mineRef.current = previous;
-          setMine(previous);
-          toast('You already have an open request. Showing its status.');
+        if (failKind(e) === 'ongoing') {
+          const existing =
+            (previous && !previous.error ? previous : null) ||
+            (await getActiveReport(user.id).catch(() => null));
+          if (existing) {
+            if (existing.status === 'ack') {
+              notifiedAckRef.current = existing.clientId;
+            }
+            mineRef.current = existing;
+            setMine(existing);
+            saveMine(existing);
+            toast('You already have an open request. Showing its status.');
+          } else {
+            // Clear failed draft and return home instead of leaving a stuck "SOS Not Sent" card
+            mineRef.current = null;
+            setMine(null);
+            AsyncStorage.removeItem('lk_active').catch(() => {});
+            setScr('home');
+            toast('You already have an open SOS request on your account.');
+          }
         } else {
           patchMine(report.clientId, { error: failKind(e), sending: false });
         }

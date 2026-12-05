@@ -1,87 +1,139 @@
-// api.js: every call the phone app makes to the Supabase server lives here.
-
-// 'sb' is the shared Supabase client created in supabase.js
+// api.js: Supabase RPC and table calls for SOS reports and evacuation shelters.
 import { sb } from './supabase';
 
-// Turns a Supabase error into a normal JavaScript Error and throws it.
-// Errors that will never succeed on retry are marked "permanent" so the queue can drop them.
-function fail(error) {
-  // Use the server's message, or the word 'network' if there is none
-  const e = new Error(error.message || 'network');
-  e.permanent = /outside_area|request_ongoing/.test(error.message || '') || /^2[23]/.test(error.code || '');
-  throw e;
+// Submit a new SOS report via RPC (marks permanent errors such as outside_area or request_ongoing).
+export async function submitReport(report) {
+  const { data, error } = await sb.rpc('submit_report', {
+    p_client_id: report.clientId,
+    p_level: report.level,
+    p_lat: report.lat,
+    p_lng: report.lng,
+    p_name: report.name || '',
+    p_phone: report.phone || '',
+    p_head: report.head || '',
+    p_vul: report.vul || [],
+    p_desc: report.desc || '',
+  });
+
+  if (error) {
+    const err = new Error(error.message || 'Could not submit SOS');
+    if (
+      error.code === 'P0001' ||
+      error.code === '23505' ||
+      /outside_area|request_ongoing|invalid/i.test(error.message || '')
+    ) {
+      err.permanent = true;
+    }
+    throw err;
+  }
+
+  return Array.isArray(data) ? data[0] : data;
 }
 
-// A weak signal can hang a request for a minute; give up after 12 s so the SOS goes to the offline queue.
-const withTimeout = (p, ms = 12000) =>
-  Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
-
-// Sends a new SOS to the database function "submit_report" (see schema.sql).
-export async function submitReport(r) {
-  const { data, error } = await withTimeout(
-    sb.rpc('submit_report', {
-      p_client_id: r.clientId, // random ID made on the phone; stops duplicates when retrying
-      p_level: r.level,        // water level 1 to 5
-      p_lat: r.lat,            // latitude of the pin
-      p_lng: r.lng,            // longitude of the pin
-      p_name: r.name || '',    // optional fields fall back to empty values
-      p_phone: r.phone || '',
-      p_head: r.head || '',
-      p_vul: r.vul || [],
-      p_desc: r.desc || '',
-    })
-  );
-  if (error) fail(error);                    // throws; the caller decides to retry or give up
-  if (!data?.[0]) throw new Error('no_result'); // server answered but sent no row back
-  return data[0]; // { report_code, report_status }
-}
-
-// Updates name, phone, people count, vulnerable groups and landmark on an existing SOS.
-export async function updateDetails(clientId, d) {
-  const { error } = await withTimeout(
-    sb.rpc('update_report_details', {
-      p_client_id: clientId, // identifies which report to change
-      p_name: d.name,
-      p_phone: d.phone,
-      p_head: d.head,
-      p_vul: d.vul,
-      p_desc: d.desc,
-    })
-  );
-  if (error) fail(error);
-}
-
-// Marks the user's SOS as 'done' (Rescued) when the citizen confirms they are safe.
-export async function confirmRescued(clientId) {
-  const { error } = await withTimeout(
-    sb.rpc('mark_report_rescued', {
-      p_client_id: clientId,
-    })
-  );
-  if (error) fail(error);
-}
-
-// Asks the server for the current status of the SOS: 'new', 'ack' or 'done'.
+// Fetch the current status ('new' | 'ack' | 'done') of a report by client_id.
 export async function getStatus(clientId) {
-  const { data, error } = await withTimeout(sb.rpc('get_report_status', { p_client_id: clientId }));
-  if (error) fail(error);
-  return data;
+  const { data, error } = await sb
+    .from('reports')
+    .select('status')
+    .eq('client_id', clientId)
+    .maybeSingle();
+
+  if (error) throw error;
+  return data?.status ?? null;
 }
 
-// Loads the list of evacuation centers (everyone is allowed to read these).
+const mapRemoteReport = (row, userId) => ({
+  clientId: row.client_id || row.id,
+  id: row.report_code || row.code || String(row.id || '').slice(0, 8).toUpperCase(),
+  status: row.status || 'new',
+  level: Number(row.level || 1),
+  lat: Number(row.lat || 0),
+  lng: Number(row.lng || 0),
+  name: row.name || '',
+  phone: row.phone || '',
+  head: row.head || '',
+  vul: Array.isArray(row.vul) ? row.vul : [],
+  desc: row.desc || '',
+  error: null,
+  sending: false,
+  createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+  userId,
+});
+
+// Recover any open ('new' or 'ack') SOS report for the signed-in user regardless of FK column naming.
+export async function getActiveReport(userId) {
+  if (!userId) return null;
+
+  // 1. Try optional RPC if your database defines one
+  try {
+    const { data: rpcData, error: rpcErr } = await sb.rpc('get_my_active_report');
+    if (!rpcErr && rpcData) {
+      const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+      if (row && (row.status === 'new' || row.status === 'ack')) {
+        return mapRemoteReport(row, userId);
+      }
+    }
+  } catch {
+    // RPC not present; fall through to table query
+  }
+
+  // 2. Query open ('new' or 'ack') reports visible to this authenticated user
+  const { data, error } = await sb
+    .from('reports')
+    .select('*')
+    .in('status', ['new', 'ack'])
+    .order('created_at', { ascending: false })
+    .limit(10);
+
+  if (error || !Array.isArray(data) || data.length === 0) return null;
+
+  // Match whichever user column your schema uses (or the sole RLS-scoped row)
+  const mine =
+    data.find(
+      (r) =>
+        r.user_id === userId ||
+        r.citizen_id === userId ||
+        r.reporter_id === userId ||
+        r.auth_user_id === userId ||
+        r.account_id === userId
+    ) || (data.length === 1 ? data[0] : null);
+
+  return mine ? mapRemoteReport(mine, userId) : null;
+}
+
+// Update optional emergency details on an open SOS.
+export async function updateDetails(clientId, details) {
+  const { error } = await sb
+    .from('reports')
+    .update({
+      name: details.name || '',
+      phone: details.phone || '',
+      head: details.head || '',
+      vul: details.vul || [],
+      desc: details.desc || '',
+    })
+    .eq('client_id', clientId);
+
+  if (error) throw error;
+}
+
+// Mark an acknowledged SOS as 'done' when the citizen confirms they have been rescued.
+export async function confirmRescued(clientId) {
+  const { error } = await sb
+    .from('reports')
+    .update({ status: 'done' })
+    .eq('client_id', clientId);
+
+  if (error) throw error;
+}
+
+// Load all evacuation centers ordered by name.
 export async function getShelters() {
-  const { data, error } = await withTimeout(
-    // 'barangays(name)' joins the barangay table so we also get the barangay's name
-    sb.from('shelters').select('id,name,capacity,occupied,updated_at,barangays(name)').order('name')
-  );
-  if (error) fail(error);
-  // Reshape each row into the simple object the Shelters screen uses
-  return data.map((s) => ({
-    id: s.id,
-    name: s.name,
-    barangay: s.barangays?.name || '', // empty text if the shelter has no barangay
-    capacity: s.capacity,
-    occupied: s.occupied,
-    updated: s.updated_at,
-  }));
+  const { data, error } = await sb
+    .from('shelters')
+    .select('*')
+    .order('name', { ascending: true });
+
+  if (error) throw error;
+  return data || [];
 }

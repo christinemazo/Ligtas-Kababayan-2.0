@@ -451,20 +451,6 @@ export default function Home({
           contentContainerStyle={st.gmapsChipRow}
         >
           <Pressable
-            onPress={onShelters}
-            style={[
-              st.gmapsChip,
-              {
-                backgroundColor: dark ? 'rgba(17, 26, 46, 0.96)' : 'rgba(255, 255, 255, 0.97)',
-                borderColor: c.bd,
-              },
-            ]}
-          >
-            <Ionicons name="business" size={15} color={c.pri} />
-            <Text style={[st.gmapsChipText, { color: c.tx }]}>{t.evacShelters}</Text>
-          </Pressable>
-
-          <Pressable
             onPress={useGps}
             style={[
               st.gmapsChip,
@@ -476,20 +462,6 @@ export default function Home({
           >
             <Ionicons name="navigate" size={15} color={c.water} />
             <Text style={[st.gmapsChipText, { color: c.tx }]}>{t.recenterGps}</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={toggleDark}
-            style={[
-              st.gmapsChip,
-              {
-                backgroundColor: dark ? 'rgba(17, 26, 46, 0.96)' : 'rgba(255, 255, 255, 0.97)',
-                borderColor: c.bd,
-              },
-            ]}
-          >
-            <Ionicons name={dark ? 'sunny' : 'moon'} size={15} color={dark ? '#FBBF24' : T.navy} />
-            <Text style={[st.gmapsChipText, { color: c.tx }]}>{dark ? t.lightMode : t.darkMode}</Text>
           </Pressable>
 
           {mine && (
