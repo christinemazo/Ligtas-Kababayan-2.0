@@ -2,17 +2,68 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { Btn, Card, s } from '../ui';
 import { sendResetCode, setNewPassword, signIn, signUp, verifyResetCode } from '../auth';
 import { T, st } from './Styles';
 
-// Password box with an eye button: tap it to show or hide what was typed.
+// Clean interactive input row with left icon, focus highlight, and optional right element.
+function IconInput({
+  icon,
+  value,
+  onChangeText,
+  placeholder,
+  label,
+  keyboardType = 'default',
+  autoCapitalize = 'none',
+  autoCorrect = false,
+  maxLength,
+  onSubmitEditing,
+  right,
+}) {
+  const [focused, setFocused] = useState(false);
+
+  return (
+    <View style={[st.authInputBox, focused && st.authInputBoxFocus]}>
+      <Ionicons
+        name={icon}
+        size={19}
+        color={focused ? T.navy : T.muted}
+        style={st.authInputLeftIcon}
+      />
+      <TextInput
+        style={st.authInputControl}
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={T.muted}
+        accessibilityLabel={label}
+        keyboardType={keyboardType}
+        autoCapitalize={autoCapitalize}
+        autoCorrect={autoCorrect}
+        maxLength={maxLength}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onSubmitEditing={onSubmitEditing}
+      />
+      {right}
+    </View>
+  );
+}
+
+// Password input with focus highlight and eye visibility toggle.
 function PasswordField({ value, onChangeText, placeholder, label, onSubmitEditing }) {
   const [show, setShow] = useState(false);
+  const [focused, setFocused] = useState(false);
+
   return (
-    <View style={[s.input, st.passBox]}>
+    <View style={[st.authInputBox, focused && st.authInputBoxFocus]}>
+      <Ionicons
+        name="lock-closed-outline"
+        size={19}
+        color={focused ? T.navy : T.muted}
+        style={st.authInputLeftIcon}
+      />
       <TextInput
-        style={st.passInput}
+        style={st.authInputControl}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
@@ -21,6 +72,8 @@ function PasswordField({ value, onChangeText, placeholder, label, onSubmitEditin
         secureTextEntry={!show}
         autoCapitalize="none"
         autoCorrect={false}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         onSubmitEditing={onSubmitEditing}
       />
       <Pressable
@@ -28,49 +81,68 @@ function PasswordField({ value, onChangeText, placeholder, label, onSubmitEditin
         hitSlop={10}
         accessibilityRole="button"
         accessibilityLabel={show ? 'Hide password' : 'Show password'}
-        style={st.passToggle}
+        style={st.authInputRightIcon}
       >
-        <Ionicons name={show ? 'eye-off' : 'eye'} size={22} color={T.muted} />
+        <Ionicons name={show ? 'eye-off-outline' : 'eye-outline'} size={20} color={T.muted} />
       </Pressable>
     </View>
   );
 }
 
-const TITLES = {
-  welcome: 'Welcome!',
-  in: 'Welcome back!',
-  up: 'Create your account',
-  forgot: 'Forgot your password?',
-  reset: 'Reset your password',
+const HERO_CONTENT = {
+  in: {
+    badge: 'CITIZEN ACCESS',
+    line1: 'Welcome Back,',
+    line2: 'Kababayan',
+  },
+  up: {
+    badge: 'NEW REGISTRATION',
+    line1: 'Create Your',
+    line2: 'Citizen Account',
+  },
+  forgot: {
+    badge: 'ACCOUNT RECOVERY',
+    line1: 'Forgot Your',
+    line2: 'Password?',
+  },
+  reset: {
+    badge: 'SECURITY VERIFICATION',
+    line1: 'Set a New',
+    line2: 'Password',
+  },
 };
 
-const SUBTITLES = {
-  welcome: 'Sign in or create an account to access rescue requests, status updates, and evacuation shelters.',
-  in: 'An account is needed to use the app. You sign in once and the app remembers you.',
-  up: 'An account is needed to use the app. You sign in once and the app remembers you.',
-  forgot: 'Enter the email of your account. We will send you a code to set a new password.',
-  reset: 'Enter the code from your email and choose a new password.',
-};
-
-// Sign in, create an account, or reset a forgotten password before accessing app features.
 export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
-  const [mode, setMode] = useState(initialMode); // 'welcome' | 'in' | 'up' | 'forgot' (ask for email) | 'reset' (code + new password)
+  const [mode, setMode] = useState(initialMode); // 'welcome' | 'in' | 'up' | 'forgot' | 'reset'
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPass, setConfirmPass] = useState('');
   const [code, setCode] = useState('');
-  const [verified, setVerified] = useState(false); // true once the code was accepted, so a retry does not reuse it
+  const [verified, setVerified] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+
   const creating = mode === 'up';
   const validEmail = (m) => /^\S+@\S+\.\S+$/.test(m);
+
+  // Simple 0-3 password strength score for Sign Up feedback
+  const passScore =
+    password.length === 0
+      ? 0
+      : password.length < 6
+        ? 1
+        : password.length >= 10 && /[0-9]/.test(password)
+          ? 3
+          : 2;
 
   const goMode = (next) => {
     setMode(next);
     setError('');
     setInfo('');
     setPassword('');
+    setConfirmPass('');
     setCode('');
     setVerified(false);
   };
@@ -80,6 +152,7 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
     if (creating && !name.trim()) return setError('Enter your full name.');
     if (!validEmail(mail)) return setError('Enter a valid email address.');
     if (password.length < 6) return setError('The password needs at least 6 characters.');
+    if (creating && password !== confirmPass) return setError('Passwords do not match.');
 
     setError('');
     setBusy(true);
@@ -94,7 +167,6 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
     }
   };
 
-  // Forgot password, step 1: send the code
   const sendCode = async () => {
     const mail = email.trim();
     if (!validEmail(mail)) return setError('Enter a valid email address.');
@@ -111,7 +183,6 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
     }
   };
 
-  // Forgot password, step 2 + 3: check the code, then save the new password
   const resetPassword = async () => {
     if (!/^\d{6,10}$/.test(code.trim())) return setError('Enter the code from your email (numbers only).');
     if (password.length < 6) return setError('The new password needs at least 6 characters.');
@@ -125,157 +196,372 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
       }
       await setNewPassword(password);
       setBusy(false);
-      onDone(); // the person is signed in with the new password
+      onDone();
     } catch (e) {
       setBusy(false);
       setError(e.message);
     }
   };
 
-  return (
-    <KeyboardAvoidingView style={s.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={[s.pad, st.authScroll]} keyboardShouldPersistTaps="handled">
-        <View style={st.header}>
-          <Text style={st.eyebrow}>LIGTAS KABABAYAN</Text>
-          <Text style={st.title}>{TITLES[mode]}</Text>
-          <Text style={st.subtitle}>{SUBTITLES[mode]}</Text>
+  // ----- FULL-BLEED WELCOME SCREEN -----
+  if (mode === 'welcome') {
+    return (
+      <View style={st.authWelcomeRoot}>
+        {/* Decorative architectural rings */}
+        <View style={st.authDecoRingLarge} pointerEvents="none" />
+        <View style={st.authDecoRingSmall} pointerEvents="none" />
+
+        <View style={st.authWelcomeTop}>
+          <View style={st.authBrandOuterRing}>
+            <View style={st.authBrandBadge}>
+              <Ionicons name="shield-checkmark" size={36} color={T.white} />
+            </View>
+          </View>
+          <Text style={st.authBrandName}>LIGTAS KABABAYAN</Text>
+          <View style={st.authStatusPill}>
+            <View style={st.authStatusDot} />
+            <Text style={st.authStatusPillText}>FLOOD RESCUE & SHELTER RESPONSE</Text>
+          </View>
         </View>
 
-        <Card>
-          {/* ----- welcome landing screen ----- */}
-          {mode === 'welcome' && (
-            <>
-              <Btn title="Create Account" onPress={() => goMode('up')} />
-              <Btn kind="sec" title="Login" onPress={() => goMode('in')} style={s.mt8} />
-            </>
+        <View style={st.authWelcomeCenter}>
+          <Text style={st.authWelcomeTitle}>Stay Ready. Stay Safe.</Text>
+          <Text style={st.authWelcomeSub}>
+            Sign in once to send GPS flood rescue requests, track response status, and locate open evacuation shelters.
+          </Text>
+
+          <Pressable
+            onPress={() => goMode('in')}
+            accessibilityRole="button"
+            style={({ pressed }) => [st.authPillSolidWhite, pressed && { opacity: 0.9 }]}
+          >
+            <Text style={st.authPillSolidWhiteText}>SIGN IN</Text>
+            <Ionicons name="arrow-forward" size={18} color={T.navy} />
+          </Pressable>
+
+          <Pressable
+            onPress={() => goMode('up')}
+            accessibilityRole="button"
+            style={({ pressed }) => [st.authPillOutline, pressed && { opacity: 0.8 }]}
+          >
+            <Text style={st.authPillOutlineText}>CREATE AN ACCOUNT</Text>
+          </Pressable>
+        </View>
+
+        <View style={st.authWelcomeFoot}>
+          <Ionicons name="lock-closed" size={13} color={T.headerText} style={{ opacity: 0.7 }} />
+          <Text style={st.authWelcomeFootText}>Verified Citizen Emergency Portal</Text>
+        </View>
+      </View>
+    );
+  }
+
+  // ----- SPLIT HEADER + ROUNDED WHITE SHEET -----
+  const hero = HERO_CONTENT[mode] || HERO_CONTENT.in;
+
+  return (
+    <KeyboardAvoidingView
+      style={st.authSplitRoot}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      {/* Top Navy Header */}
+      <View style={st.authTopHero}>
+        <View style={st.authHeroRing} pointerEvents="none" />
+
+        <View style={st.authHeroTopBar}>
+          <Pressable
+            onPress={() => (onBack ? onBack() : goMode('welcome'))}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            style={st.authHeroBack}
+          >
+            <Ionicons name="arrow-back" size={20} color={T.white} />
+          </Pressable>
+
+          <View style={st.authHeroBadgePill}>
+            <Text style={st.authHeroBadgeText}>{hero.badge}</Text>
+          </View>
+        </View>
+
+        <Text style={st.authHeroTitle}>
+          {hero.line1}
+          {'\n'}
+          {hero.line2}
+        </Text>
+      </View>
+
+      {/* Rounded White Bottom Sheet */}
+      <View style={st.authSheet}>
+        <ScrollView
+          contentContainerStyle={st.authSheetScroll}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Segmented Tab Switcher for Sign In / Sign Up */}
+          {(mode === 'in' || mode === 'up') && (
+            <View style={st.authTabBar}>
+              <Pressable
+                onPress={() => goMode('in')}
+                style={[st.authTabItem, mode === 'in' && st.authTabItemOn]}
+              >
+                <Text style={[st.authTabText, mode === 'in' && st.authTabTextOn]}>Sign In</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => goMode('up')}
+                style={[st.authTabItem, mode === 'up' && st.authTabItemOn]}
+              >
+                <Text style={[st.authTabText, mode === 'up' && st.authTabTextOn]}>Create Account</Text>
+              </Pressable>
+            </View>
           )}
 
           {/* ----- sign in / create account ----- */}
           {(mode === 'in' || mode === 'up') && (
             <>
               {creating && (
-                <>
-                  <Text style={s.label}>Full name</Text>
-                  <TextInput
-                    style={s.input}
+                <View style={st.authFieldGroup}>
+                  <Text style={st.authFieldLabel}>Full Name</Text>
+                  <IconInput
+                    icon="person-outline"
                     value={name}
                     onChangeText={setName}
-                    placeholder="Enter your name"
-                    placeholderTextColor={T.muted}
-                    accessibilityLabel="Full name"
+                    placeholder="Juan Dela Cruz"
+                    label="Full name"
                     autoCapitalize="words"
+                    right={
+                      name.trim().length > 1 ? (
+                        <Ionicons name="checkmark-circle" size={19} color={T.green} style={st.authInputRightIcon} />
+                      ) : null
+                    }
                   />
-                </>
+                </View>
               )}
 
-              <Text style={s.label}>Email</Text>
-              <TextInput
-                style={s.input}
-                value={email}
-                onChangeText={setEmail}
-                placeholder="Email address"
-                placeholderTextColor={T.muted}
-                accessibilityLabel="Email"
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
+              <View style={st.authFieldGroup}>
+                <Text style={st.authFieldLabel}>Email Address</Text>
+                <IconInput
+                  icon="mail-outline"
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder="citizen@email.com"
+                  label="Email"
+                  keyboardType="email-address"
+                  right={
+                    validEmail(email.trim()) ? (
+                      <Ionicons name="checkmark-circle" size={19} color={T.green} style={st.authInputRightIcon} />
+                    ) : null
+                  }
+                />
+              </View>
 
-              <Text style={s.label}>Password</Text>
-              <PasswordField
-                value={password}
-                onChangeText={setPassword}
-                placeholder="At least 6 characters"
-                label="Password"
-                onSubmitEditing={submit}
-              />
+              <View style={st.authFieldGroup}>
+                <View style={st.authLabelRow}>
+                  <Text style={st.authFieldLabel}>Password</Text>
+                  {!creating && (
+                    <Pressable onPress={() => goMode('forgot')} hitSlop={8} accessibilityRole="button">
+                      <Text style={st.forgotLinkText}>Forgot password?</Text>
+                    </Pressable>
+                  )}
+                </View>
+                <PasswordField
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder="At least 6 characters"
+                  label="Password"
+                  onSubmitEditing={creating ? undefined : submit}
+                />
 
-              {!creating && (
-                <Pressable onPress={() => goMode('forgot')} accessibilityRole="button" style={st.forgotLinkWrap}>
-                  <Text style={st.forgotLinkText}>Forgot password?</Text>
-                </Pressable>
+                {/* Live password strength indicator on Sign Up */}
+                {creating && password.length > 0 && (
+                  <View style={st.authStrengthWrap}>
+                    <View style={st.authStrengthBars}>
+                      {[1, 2, 3].map((lvl) => (
+                        <View
+                          key={lvl}
+                          style={[
+                            st.authStrengthBar,
+                            passScore >= lvl && {
+                              backgroundColor:
+                                passScore === 1 ? T.red : passScore === 2 ? T.yellow : T.green,
+                            },
+                          ]}
+                        />
+                      ))}
+                    </View>
+                    <Text style={st.authStrengthLabel}>
+                      {passScore === 1 ? 'Too short' : passScore === 2 ? 'Good' : 'Strong'}
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              {creating && (
+                <View style={st.authFieldGroup}>
+                  <Text style={st.authFieldLabel}>Confirm Password</Text>
+                  <PasswordField
+                    value={confirmPass}
+                    onChangeText={setConfirmPass}
+                    placeholder="Re-enter your password"
+                    label="Confirm Password"
+                    onSubmitEditing={submit}
+                  />
+                </View>
               )}
 
-              {!!error && <Text style={[st.body, st.errorText]}>{error}</Text>}
+              {!!error && (
+                <View style={st.authAlertRed}>
+                  <Ionicons name="alert-circle" size={18} color={T.red} />
+                  <Text style={st.authAlertRedText}>{error}</Text>
+                </View>
+              )}
 
-              <Btn
-                title={busy ? 'Please wait...' : creating ? 'Create account' : 'Sign in'}
+              <Pressable
                 onPress={submit}
                 disabled={busy}
-                style={s.mt12}
-              />
-              <Btn
-                kind="sec"
-                title={creating ? 'I already have an account' : 'Create an account'}
-                onPress={() => goMode(creating ? 'in' : 'up')}
-                style={s.mt8}
-              />
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  st.authPrimaryPill,
+                  busy && { opacity: 0.55 },
+                  pressed && { opacity: 0.9 },
+                ]}
+              >
+                <Text style={st.authPrimaryPillText}>
+                  {busy ? 'PLEASE WAIT...' : creating ? 'CREATE ACCOUNT' : 'SIGN IN'}
+                </Text>
+                {!busy && (
+                  <View style={st.authPillArrowCircle}>
+                    <Ionicons name="arrow-forward" size={16} color={T.navy} />
+                  </View>
+                )}
+              </Pressable>
+
+              <View style={st.authBottomSwitch}>
+                <Text style={st.authBottomMuted}>
+                  {creating ? 'Already have an account? ' : "Don't have an account? "}
+                </Text>
+                <Pressable onPress={() => goMode(creating ? 'in' : 'up')} hitSlop={8}>
+                  <Text style={st.authBottomAction}>{creating ? 'Sign In' : 'Sign Up'}</Text>
+                </Pressable>
+              </View>
             </>
           )}
 
           {/* ----- forgot password: ask for the email ----- */}
           {mode === 'forgot' && (
             <>
-              <Text style={s.label}>Email</Text>
-              <TextInput
-                style={s.input}
-                value={email}
-                onChangeText={setEmail}
-                placeholder="Email address"
-                placeholderTextColor={T.muted}
-                accessibilityLabel="Email"
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                onSubmitEditing={sendCode}
-              />
+              <Text style={st.small}>
+                Enter your registered email address and we will send a verification code to reset your password.
+              </Text>
 
-              {!!error && <Text style={[st.body, st.errorText]}>{error}</Text>}
+              <View style={[st.authFieldGroup, { marginTop: 20 }]}>
+                <Text style={st.authFieldLabel}>Email Address</Text>
+                <IconInput
+                  icon="mail-outline"
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder="citizen@email.com"
+                  label="Email"
+                  keyboardType="email-address"
+                  onSubmitEditing={sendCode}
+                />
+              </View>
 
-              <Btn title={busy ? 'Please wait...' : 'Send code'} onPress={sendCode} disabled={busy} style={s.mt12} />
-              <Btn kind="sec" title="Back to sign in" onPress={() => goMode('in')} style={s.mt8} />
+              {!!error && (
+                <View style={st.authAlertRed}>
+                  <Ionicons name="alert-circle" size={18} color={T.red} />
+                  <Text style={st.authAlertRedText}>{error}</Text>
+                </View>
+              )}
+
+              <Pressable
+                onPress={sendCode}
+                disabled={busy}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  st.authPrimaryPill,
+                  busy && { opacity: 0.55 },
+                  pressed && { opacity: 0.9 },
+                ]}
+              >
+                <Text style={st.authPrimaryPillText}>{busy ? 'PLEASE WAIT...' : 'SEND RESET CODE'}</Text>
+              </Pressable>
+
+              <View style={st.authBottomSwitch}>
+                <Text style={st.authBottomMuted}>Remembered your password? </Text>
+                <Pressable onPress={() => goMode('in')} hitSlop={8}>
+                  <Text style={st.authBottomAction}>Sign In</Text>
+                </Pressable>
+              </View>
             </>
           )}
 
           {/* ----- forgot password: code + new password ----- */}
           {mode === 'reset' && (
             <>
-              {!!info && <Text style={[st.body, st.infoText]}>{info}</Text>}
+              {!!info && (
+                <View style={st.authAlertGreen}>
+                  <Ionicons name="checkmark-circle" size={18} color={T.green} />
+                  <Text style={st.authAlertGreenText}>{info}</Text>
+                </View>
+              )}
 
-              <Text style={s.label}>Code from your email</Text>
-              <TextInput
-                style={s.input}
-                value={code}
-                onChangeText={setCode}
-                placeholder="Enter the code"
-                placeholderTextColor={T.muted}
-                accessibilityLabel="Code from your email"
-                keyboardType="number-pad"
-                maxLength={10}
-                autoCorrect={false}
-              />
+              <View style={st.authFieldGroup}>
+                <Text style={st.authFieldLabel}>Verification Code</Text>
+                <IconInput
+                  icon="keypad-outline"
+                  value={code}
+                  onChangeText={setCode}
+                  placeholder="Enter code from email"
+                  label="Code from your email"
+                  keyboardType="number-pad"
+                  maxLength={10}
+                />
+              </View>
 
-              <Text style={s.label}>New password</Text>
-              <PasswordField
-                value={password}
-                onChangeText={setPassword}
-                placeholder="At least 6 characters"
-                label="New password"
-                onSubmitEditing={resetPassword}
-              />
+              <View style={st.authFieldGroup}>
+                <Text style={st.authFieldLabel}>New Password</Text>
+                <PasswordField
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder="At least 6 characters"
+                  label="New password"
+                  onSubmitEditing={resetPassword}
+                />
+              </View>
 
-              {!!error && <Text style={[st.body, st.errorText]}>{error}</Text>}
+              {!!error && (
+                <View style={st.authAlertRed}>
+                  <Ionicons name="alert-circle" size={18} color={T.red} />
+                  <Text style={st.authAlertRedText}>{error}</Text>
+                </View>
+              )}
 
-              <Btn title={busy ? 'Please wait...' : 'Save new password'} onPress={resetPassword} disabled={busy} style={s.mt12} />
-              <Btn kind="sec" title="Send a new code" onPress={() => goMode('forgot')} style={s.mt8} />
+              <Pressable
+                onPress={resetPassword}
+                disabled={busy}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  st.authPrimaryPill,
+                  busy && { opacity: 0.55 },
+                  pressed && { opacity: 0.9 },
+                ]}
+              >
+                <Text style={st.authPrimaryPillText}>
+                  {busy ? 'PLEASE WAIT...' : 'SAVE NEW PASSWORD'}
+                </Text>
+              </Pressable>
+
+              <View style={st.authBottomSwitch}>
+                <Text style={st.authBottomMuted}>Didn't receive a code? </Text>
+                <Pressable onPress={() => goMode('forgot')} hitSlop={8}>
+                  <Text style={st.authBottomAction}>Resend Code</Text>
+                </Pressable>
+              </View>
             </>
           )}
-        </Card>
-
-        {mode !== 'welcome' && (
-          <Btn kind="sec" title="Back" onPress={() => (onBack ? onBack() : goMode('welcome'))} />
-        )}
-      </ScrollView>
+        </ScrollView>
+      </View>
     </KeyboardAvoidingView>
   );
 }

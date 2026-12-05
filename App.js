@@ -296,12 +296,8 @@ export default function App() {
   if (!user) {
     return (
       <SafeAreaProvider>
-        <SafeAreaView style={[s.root, { backgroundColor: 'transparent' }]}>
+        <SafeAreaView style={s.root}>
           <StatusBar style="dark" />
-          <View style={StyleSheet.absoluteFill} pointerEvents="none">
-            <MapPicker loc={loc} onPick={() => {}} />
-          </View>
-
           <Account
             initialMode="welcome"
             onDone={() => setScr('home')}
