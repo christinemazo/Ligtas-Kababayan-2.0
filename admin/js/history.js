@@ -1,6 +1,6 @@
 // Rescued history, shared by both roles. barangayId = null shows every barangay (super admin).
 import { sb } from "./api.js";
-import { LEVEL, esc } from "./shared.js";
+import { LEVEL, esc, fmtDateTime } from "./shared.js";
 
 const took = (r) => {
   if (!r.status_at) return "";
@@ -25,7 +25,7 @@ export async function mountHistory(el, { barangayId = null } = {}) {
           <div><b>${esc(r.code)}</b> <span class="tag ${r.level >= 4 ? "v" : ""}">${LEVEL[r.level]}</span>
             ${r.vul.length ? '<span class="tag v">Vulnerable</span>' : ""}
             <br><small style="text-align:left">${esc(r.barangays?.name)} · ${esc(r.address || "")}</small></div>
-          <small>${new Date(r.status_at || r.created_at).toLocaleString()}${took(r)}</small>
+          <small>${esc(fmtDateTime(r.status_at || r.created_at))}${took(r)}</small>
         </div>`).join("") || '<p class="empty">No rescued reports yet.</p>';
   }
 
