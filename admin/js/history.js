@@ -10,12 +10,12 @@ const took = (r) => {
 
 export async function mountHistory(el, { barangayId = null } = {}) {
   let alive = true;
-  el.innerHTML = `<p class="hint">Reports marked Rescued, newest first (last 200).</p>
+  el.innerHTML = `<p class="hint">Reports marked Rescued, newest first.</p>
     <div class="card" id="rows"></div>`;
 
   async function load() {
     let q = sb.from("reports").select("*, barangays(name)").eq("status", "done")
-      .order("status_at", { ascending: false, nullsFirst: false }).limit(200);
+      .order("status_at", { ascending: false, nullsFirst: false });
     if (barangayId) q = q.eq("barangay_id", barangayId);
     const { data, error } = await q;
     if (!alive || error) return;
