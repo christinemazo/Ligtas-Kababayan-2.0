@@ -1,6 +1,6 @@
 // Super admin > Evacuation centers: update any center, ADD new ones, and REMOVE centers.
 import { sb } from "../api.js";
-import { bindActions, esc, fetchShelters, isEditing, shelterCard } from "../Shared.js";
+import { bindActions, esc, fetchShelters, isEditing, shelterCard } from "../shared.js";
 import { barangayList, filterBar } from "./filter.js";
 
 export async function mountCenters(el, params) {

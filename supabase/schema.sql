@@ -1,11 +1,18 @@
 -- =====================================================================
--- LIGTAS KABABAYAN: DATABASE SCHEMA  (PostgreSQL + PostGIS Supabase)
+-- LIGTAS KABABAYAN: DATABASE SCHEMA  (PostgreSQL + PostGIS, Supabase)
 -- =====================================================================
 
 -- =====================================================================
--- 1. EXTENSIONS
+-- 1. EXTENSIONS 
 -- =====================================================================
 create extension if not exists postgis;
+
+alter database postgres set timezone to 'Asia/Manila';
+alter role authenticator set timezone to 'Asia/Manila';
+alter role anon          set timezone to 'Asia/Manila';
+alter role authenticated set timezone to 'Asia/Manila';
+alter role service_role  set timezone to 'Asia/Manila';
+alter role postgres      set timezone to 'Asia/Manila';
 
 -- =====================================================================
 -- 2. TABLES
@@ -14,10 +21,11 @@ create sequence if not exists report_seq;
 
 create table if not exists barangays (
   id           serial primary key,
-  name         text unique not null,
-  municipality text,
+  name         text   not null,
+  municipality text   not null,
   psgc         bigint,
-  geom         geometry(MultiPolygon, 4326)
+  geom         geometry(MultiPolygon, 4326),
+  constraint barangays_muni_name_key unique (municipality, name)
 );
 
 create table if not exists admins (
@@ -36,12 +44,15 @@ create table if not exists shelters (
   barangay_id int references barangays,
   capacity    int not null check (capacity > 0),
   occupied    int not null default 0 check (occupied >= 0),
-  updated_at  timestamptz default now()
+  updated_at  timestamptz default now(),
+  constraint shelters_occupied_chk check (occupied <= capacity)
 );
 
 create table if not exists reports (
   id          bigint generated always as identity primary key,
-  code        text unique default 'LK-' || to_char(now(), 'YYMM') || '-' || lpad(nextval('report_seq')::text, 4, '0'),
+  -- code month (YYMM) uses Manila local time; sequence does not reset monthly
+  code        text unique default 'LK-' || to_char(now() at time zone 'Asia/Manila', 'YYMM')
+                                 || '-' || lpad(nextval('report_seq')::text, 4, '0'),
   client_id   uuid unique not null,
   user_id     uuid references auth.users on delete set null,
   level       int not null check (level between 1 and 5),
@@ -54,7 +65,6 @@ create table if not exists reports (
   vul         text[] default '{}',
   descr       text default '',
   address     text default '',
-  source      text default 'app',
   status      text not null default 'new' check (status in ('new', 'ack', 'done')),
   status_by   uuid references auth.users on delete set null,
   status_at   timestamptz,
@@ -64,11 +74,10 @@ create table if not exists reports (
 -- =====================================================================
 -- 3. INDEXES
 -- =====================================================================
-create index        if not exists barangays_geom_idx  on barangays using gist (geom);
-create unique index if not exists barangays_psgc_key  on barangays (psgc);
-create index        if not exists admins_barangay_idx on admins (barangay_id);
-create index        if not exists reports_queue_idx   on reports (barangay_id, status);
-create index        if not exists reports_user_idx    on reports (user_id, created_at);
+create index        if not exists barangays_geom_idx on barangays using gist (geom);
+create unique index if not exists barangays_psgc_key on barangays (psgc);
+create index        if not exists reports_queue_idx  on reports (barangay_id, status);
+create index        if not exists reports_user_idx   on reports (user_id, created_at);
 
 -- =====================================================================
 -- 4. SECURITY
@@ -87,6 +96,12 @@ returns boolean language sql stable security definer set search_path = public as
 $$ select exists (select 1 from admins
                    where user_id = (select auth.uid()) and role = 'super_admin') $$;
 
+revoke all on function my_barangay() from public, anon;
+revoke all on function is_super()    from public, anon;
+grant execute on function my_barangay() to authenticated;
+grant execute on function is_super()    to authenticated;
+
+-- Policies
 drop policy if exists barangays_public on barangays;
 create policy barangays_public on barangays for select using (true);
 
@@ -113,21 +128,22 @@ drop policy if exists super_insert_shelters on shelters;
 create policy super_insert_shelters on shelters for insert to authenticated
   with check (is_super());
 
-drop policy if exists super_delete_shelters on shelters;
-create policy super_delete_shelters on shelters for delete to authenticated
-  using (is_super());
+-- Table privileges (defense in depth: start from nothing, grant only what is needed)
+revoke all on barangays, admins, shelters, reports from anon, authenticated;
 
-revoke update on reports  from authenticated;
-revoke update on shelters from authenticated;
-grant  update (status, address)      on reports  to authenticated;
-grant  update (occupied, updated_at) on shelters to authenticated;
-revoke insert, delete on shelters from authenticated;
-grant  insert (name, barangay_id, capacity) on shelters to authenticated;
-grant  delete on shelters to authenticated;
-grant  usage, select on sequence shelters_id_seq to authenticated;
+grant select on barangays to anon, authenticated;
+grant select on shelters  to anon, authenticated;
+grant select on admins    to authenticated;
+grant select on reports   to authenticated;
 
+grant update (status, address)              on reports  to authenticated;
+grant update (occupied)                     on shelters to authenticated;
+grant insert (name, barangay_id, capacity)  on shelters to authenticated;
+grant usage, select on sequence shelters_id_seq to authenticated;
+
+-- Triggers
 create or replace function stamp_report_status()
-returns trigger language plpgsql security definer set search_path = public as $$
+returns trigger language plpgsql set search_path = public as $$
 begin
   if new.status is distinct from old.status then
     new.status_by := (select auth.uid());
@@ -140,8 +156,19 @@ drop trigger if exists reports_stamp_status on reports;
 create trigger reports_stamp_status before update on reports
   for each row execute function stamp_report_status();
 
+create or replace function stamp_shelter_updated()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  new.updated_at := now();
+  return new;
+end $$;
+
+drop trigger if exists shelters_stamp_updated on shelters;
+create trigger shelters_stamp_updated before update on shelters
+  for each row execute function stamp_shelter_updated();
+
 -- =====================================================================
--- 5. REALTIME  (live updates for the admin dashboard)
+-- 5. REALTIME
 -- =====================================================================
 do $$ begin
   alter publication supabase_realtime add table reports;
@@ -149,11 +176,8 @@ exception when duplicate_object then null;
 end $$;
 
 -- =====================================================================
--- 6. CITIZEN FUNCTIONS  (signed-in users only)
+-- 6. CITIZEN FUNCTIONS
 -- =====================================================================
-drop function if exists submit_report(uuid, int, float8, float8, text, text, text, text[], text, uuid);
-drop function if exists submit_report(uuid, int, float8, float8, text, text, text, text[], text);
-
 create or replace function submit_report(
   p_client_id uuid, p_level int, p_lat float8, p_lng float8,
   p_name text default '', p_phone text default '', p_head text default '',
@@ -166,12 +190,11 @@ declare
 begin
   if uid is null then raise exception 'login_required'; end if;
 
-  -- which barangay is the pin in? Also keeps out-of-area and prank requests out.
+  -- st_intersects (not st_contains) so points exactly on a boundary still match
   select id into b from barangays
-   where st_contains(geom, st_setsrid(st_point(p_lng, p_lat), 4326)) limit 1;
+   where st_intersects(geom, st_setsrid(st_point(p_lng, p_lat), 4326)) limit 1;
   if b is null then raise exception 'outside_area'; end if;
 
-  -- the limiter
   if exists (
        select 1 from reports
         where user_id = uid
@@ -188,7 +211,8 @@ begin
           coalesce(p_vul[1:10], '{}'), left(p_desc, 500))
   on conflict (client_id) do nothing;
 
-  return query select r.code, r.status from reports r where r.client_id = p_client_id and r.user_id = uid;
+  return query select r.code, r.status from reports r
+                where r.client_id = p_client_id and r.user_id = uid;
 end $$;
 
 create or replace function update_report_details(
@@ -200,44 +224,40 @@ returns void language sql security definer set search_path = public as $$
    where client_id = p_client_id and user_id = (select auth.uid());
 $$;
 
-create or replace function get_report_status(p_client_id uuid)
-returns text language sql security definer set search_path = public as
-$$ select status from reports where client_id = p_client_id and user_id = (select auth.uid()) $$;
+create or replace function get_my_open_report()
+returns table(
+  client_id uuid, report_code text, report_status text, level int,
+  lat float8, lng float8, name text, phone text, head text,
+  vul text[], descr text, created_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select r.client_id, r.code, r.status, r.level, r.lat, r.lng,
+         r.name, r.phone, r.head, r.vul, r.descr, r.created_at
+    from reports r
+   where r.user_id = (select auth.uid())
+     and r.status <> 'done'
+   order by r.created_at desc
+   limit 1
+$$;
 
-create or replace function mark_report_rescued(p_client_id uuid)
-returns void language plpgsql security definer set search_path = public as $$
-begin
-  update reports
-     set status = 'done'
-   where client_id = p_client_id
-     and user_id = (select auth.uid())
-     and status = 'ack';
-
-  if not found then
-    raise exception 'not_acknowledged_yet';
-  end if;
-end $$;
-
--- Signed-in users only (nothing here is open to anonymous callers)
 revoke all on function submit_report(uuid, int, float8, float8, text, text, text, text[], text) from public, anon;
 revoke all on function update_report_details(uuid, text, text, text, text[], text)               from public, anon;
-revoke all on function get_report_status(uuid)                                                   from public, anon;
-revoke all on function mark_report_rescued(uuid)                                                 from public, anon;
+revoke all on function get_my_open_report()                                                      from public, anon;
 grant execute on function submit_report(uuid, int, float8, float8, text, text, text, text[], text) to authenticated;
 grant execute on function update_report_details(uuid, text, text, text, text[], text)               to authenticated;
-grant execute on function get_report_status(uuid)                                                   to authenticated;
-grant execute on function mark_report_rescued(uuid)                                                 to authenticated;
+grant execute on function get_my_open_report()                                                      to authenticated;
 
 -- =====================================================================
--- 7. ADMIN FUNCTIONS
+-- 7. ADMIN FUNCTIONS 
 -- =====================================================================
+
 create or replace function add_admin(
-  p_email    text,
-  p_barangay text default null,
-  p_role     text default 'barangay_admin',
-  p_name     text default '')
+  p_email        text,
+  p_barangay     text default null,
+  p_role         text default 'barangay_admin',
+  p_name         text default '',
+  p_municipality text default null)
 returns text language plpgsql security definer set search_path = public, auth as $$
-declare u uuid; b int;
+declare u uuid; b int; n int;
 begin
   select id into u from auth.users where lower(email) = lower(p_email);
   if u is null then
@@ -245,8 +265,13 @@ begin
   end if;
 
   if p_role = 'barangay_admin' then
-    select id into b from barangays where name = p_barangay;
-    if b is null then raise exception 'Barangay "%" not found', p_barangay; end if;
+    select count(*), min(id) into n, b from barangays
+     where name = p_barangay
+       and (p_municipality is null or municipality = p_municipality);
+    if n = 0 then raise exception 'Barangay "%" not found', p_barangay; end if;
+    if n > 1 then
+      raise exception 'Barangay "%" exists in % municipalities; pass p_municipality', p_barangay, n;
+    end if;
   end if;
 
   insert into admins(user_id, barangay_id, role, full_name)
@@ -259,7 +284,7 @@ begin
   return p_email || ' is now ' || p_role || coalesce(' of ' || p_barangay, '');
 end $$;
 
-revoke all on function add_admin(text, text, text, text) from public, anon, authenticated;
+revoke all on function add_admin(text, text, text, text, text) from public, anon, authenticated;
 
 create or replace function import_barangays(
   p_geojson jsonb, p_municipality text,
@@ -284,10 +309,9 @@ begin
     from jsonb_array_elements(p_geojson->'features') as f
    where coalesce(trim(f->'properties'->>p_name_key), '') <> ''
      and f->>'geometry' is not null
-  on conflict (name) do update
-    set geom         = excluded.geom,
-        municipality = excluded.municipality,
-        psgc         = coalesce(excluded.psgc, barangays.psgc);
+  on conflict (municipality, name) do update
+    set geom = excluded.geom,
+        psgc = coalesce(excluded.psgc, barangays.psgc);
 
   get diagnostics n = row_count;
   return n;
@@ -295,3 +319,27 @@ end $$;
 
 revoke all on function import_barangays(jsonb, text, text, text) from public, anon, authenticated;
 grant execute on function import_barangays(jsonb, text, text, text) to service_role;
+
+-- =====================================================================
+-- 8. PHILIPPINE TIME VIEWS
+-- =====================================================================
+create or replace view reports_pht with (security_invoker = true) as
+select
+  id, code, client_id, user_id, level, lat, lng, barangay_id,
+  name, phone, head, vul, descr, address, status, status_by,
+  (created_at at time zone 'Asia/Manila')                          as created_at_pht,
+  to_char(created_at at time zone 'Asia/Manila', 'Mon DD, YYYY HH12:MI AM') as created_at_text,
+  (status_at  at time zone 'Asia/Manila')                          as status_at_pht,
+  to_char(status_at  at time zone 'Asia/Manila', 'Mon DD, YYYY HH12:MI AM') as status_at_text
+from reports;
+
+create or replace view shelters_pht with (security_invoker = true) as
+select
+  id, name, barangay_id, capacity, occupied,
+  (updated_at at time zone 'Asia/Manila')                          as updated_at_pht,
+  to_char(updated_at at time zone 'Asia/Manila', 'Mon DD, YYYY HH12:MI AM') as updated_at_text
+from shelters;
+
+revoke all on reports_pht, shelters_pht from public, anon;
+grant select on reports_pht  to authenticated;
+grant select on shelters_pht to anon, authenticated;

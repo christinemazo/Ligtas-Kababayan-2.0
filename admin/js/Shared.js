@@ -8,6 +8,33 @@ export const $ = (selector) => document.querySelector(selector);
 export const LEVEL = ["", "Ankle", "Knee", "Waist", "Chest / Neck", "Head / Submerged"];
 export const LEVEL_COLORS = ["", "#38bdf8", "#2dd4bf", "#fbbf24", "#fb923c", "#ef4444"];
 
+const PH_TZ = "Asia/Manila";
+
+export const fmtDateTime = (value) =>
+  value
+    ? new Date(value).toLocaleString("en-PH", {
+        timeZone: PH_TZ,
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: true,
+      })
+    : "";
+
+export const fmtTime = (value) =>
+  value
+    ? new Date(value).toLocaleTimeString("en-PH", {
+        timeZone: PH_TZ,
+        hour: "numeric",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: true,
+      })
+    : "";
+
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 export const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ESCAPES[c]);
 
@@ -145,16 +172,16 @@ export const byPriority = (a, b) =>
 
 // options.mapLink: show a "Show on map" link to the live map page (super admin only)
 export function reportCard(r, { mapLink = false } = {}) {
-  const time = new Date(r.created_at).toLocaleTimeString();
+  const time = fmtTime(r.created_at);
   const head = r.head ? ` · ${esc(r.head)} people` : "";
   const vulnerable = r.vul.map((v) => `<span class="tag v">${esc(v)}</span>`).join("");
   const mapUrl = `https://www.google.com/maps?q=${r.lat},${r.lng}`;
- const ackButton =
-  r.status === "new"
-    ? `<button type="button" class="btn ack-btn" data-id="${r.id}" data-s="ack">
+  const ackButton =
+    r.status === "new"
+      ? `<button type="button" class="btn ack-btn" data-id="${r.id}" data-s="ack">
          Acknowledge
        </button>`
-    : `<button type="button" class="btn ack-btn is-acknowledged" disabled>
+      : `<button type="button" class="btn ack-btn is-acknowledged" disabled>
          ✓ Acknowledged
        </button>`;
 
@@ -164,7 +191,7 @@ export function reportCard(r, { mapLink = false } = {}) {
         <b>${esc(r.code)}</b>
         <span class="tag ${r.level >= 4 ? "v" : ""}">${LEVEL[r.level]}</span>
       </div>
-      <p>${esc(r.barangays?.name)} · ${time}${head}</p>
+      <p>${esc(r.barangays?.name)} · ${esc(time)}${head}</p>
       <p style="color:var(--tx)"><b>Address:</b> <span id="ad${r.id}">${esc(addrLabel(r))}</span></p>
       ${vulnerable}
       <p>${esc(r.name)} ${esc(r.phone)} ${esc(r.descr)}</p>
@@ -197,7 +224,7 @@ export function miniRow(r) {
   return `
     <div class="mini">
       <div><b>${esc(r.code)}</b> <span class="tag ${r.level >= 4 ? "v" : ""}">${LEVEL[r.level]}</span>${tags}</div>
-      <small>${esc(r.barangays?.name ?? "")} · ${new Date(r.created_at).toLocaleTimeString()}</small>
+      <small>${esc(r.barangays?.name ?? "")} · ${esc(fmtTime(r.created_at))}</small>
     </div>`;
 }
 
@@ -335,4 +362,157 @@ export function watch(reload) {
     sb.removeChannel(channel);
     clearInterval(timer);
   };
+}
+
+// Rescued history, shared by both roles. barangayId = null shows every barangay (super admin).
+import { sb } from "./api.js";
+import { LEVEL, esc, fmtDateTime } from "./shared.js";
+
+const took = (r) => {
+  if (!r.status_at) return "";
+  const m = Math.max(0, Math.round((new Date(r.status_at) - new Date(r.created_at)) / 60000));
+  return ` · took ${m < 60 ? `${m} min` : `${(m / 60).toFixed(1)} h`}`;
+};
+
+export async function mountHistory(el, { barangayId = null } = {}) {
+  let alive = true;
+  el.innerHTML = `<p class="hint">Reports marked Rescued, newest first (last 200).</p>
+    <div class="card" id="rows"></div>`;
+
+  async function load() {
+    let q = sb.from("reports").select("*, barangays(name)").eq("status", "done")
+      .order("status_at", { ascending: false, nullsFirst: false }).limit(200);
+    if (barangayId) q = q.eq("barangay_id", barangayId);
+    const { data, error } = await q;
+    if (!alive || error) return;
+    el.querySelector("#rows").innerHTML =
+      data.map((r) => `
+        <div class="mini">
+          <div><b>${esc(r.code)}</b> <span class="tag ${r.level >= 4 ? "v" : ""}">${LEVEL[r.level]}</span>
+            ${r.vul.length ? '<span class="tag v">Vulnerable</span>' : ""}
+            <br><small style="text-align:left">${esc(r.barangays?.name)} · ${esc(r.address || "")}</small></div>
+          <small>${esc(fmtDateTime(r.status_at || r.created_at))}${took(r)}</small>
+        </div>`).join("") || '<p class="empty">No rescued reports yet.</p>';
+  }
+
+  await load();
+  return { refresh: load, stop() { alive = false; } };
+}
+
+// Super admin > Evacuation centers: update any center, ADD new ones, and REMOVE centers.
+import { sb } from "../api.js";
+import { bindActions, esc, fetchShelters, isEditing, shelterCard } from "../shared.js";
+import { barangayList, filterBar } from "./filter.js";
+
+export async function mountCenters(el, params) {
+  const scope = Number(params.get("b")) || null;
+  const abort = new AbortController();
+  let alive = true;
+  const q = (s) => el.querySelector(s);
+
+  const list = await barangayList();
+  el.innerHTML = `
+    <div id="fbar"></div>
+    <details class="card">
+      <summary><b>Add evacuation center</b></summary>
+      <label for="sn">Name</label><input id="sn" type="text" maxlength="80" placeholder="e.g. Tinambacan Elementary School">
+      <label for="sb">Barangay</label>
+      <select id="sb">${list.map((b) => `<option value="${b.id}"${b.id === scope ? " selected" : ""}>${esc(b.name)}</option>`).join("")}</select>
+      <label for="sc">Capacity (people)</label><input id="sc" type="number" min="1">
+      <p id="serr" style="color:#e0312b"></p>
+      <button class="btn" id="sadd" style="margin-top:8px">Add center</button>
+    </details>
+    <div id="list"></div>`;
+  await filterBar(q("#fbar"), "centers", scope);
+
+  async function load() {
+    const data = await fetchShelters({ barangayId: scope });
+    if (!alive || !data) return;
+    if (isEditing(q("#list"))) return; // do not wipe a number being typed
+    const sorted = [...data].sort(
+      (a, b) => (a.barangays?.name || "").localeCompare(b.barangays?.name || "") || a.name.localeCompare(b.name),
+    );
+    q("#list").innerHTML =
+      sorted.map((s) => shelterCard(s, { canEdit: true, showWhere: !scope })).join("") ||
+      '<p class="empty">No evacuation centers yet.</p>';
+
+    // Attach a compact "Remove" button inline next to each "Update" button
+    const updateBtns = Array.from(q("#list").querySelectorAll("button")).filter(
+      (btn) => !btn.dataset.del
+    );
+
+    updateBtns.forEach((updateBtn, idx) => {
+      const s = sorted[idx];
+      if (!s || updateBtn.parentElement?.querySelector("[data-del]")) return;
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.dataset.del = s.id;
+      delBtn.textContent = "Remove";
+      Object.assign(delBtn.style, {
+        width: "auto",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        marginLeft: "8px",
+        padding: "5px 10px",
+        fontSize: "12px",
+        fontWeight: "600",
+        lineHeight: "1.2",
+        color: "#f87171",
+        background: "rgba(224, 49, 43, 0.14)",
+        border: "1px solid rgba(248, 113, 113, 0.35)",
+        borderRadius: "6px",
+        cursor: "pointer",
+        transition: "background 0.15s ease, border-color 0.15s ease",
+      });
+
+      delBtn.onmouseenter = () => {
+        if (!delBtn.disabled) {
+          delBtn.style.background = "rgba(224, 49, 43, 0.28)";
+          delBtn.style.borderColor = "rgba(248, 113, 113, 0.65)";
+        }
+      };
+      delBtn.onmouseleave = () => {
+        delBtn.style.background = "rgba(224, 49, 43, 0.14)";
+        delBtn.style.borderColor = "rgba(248, 113, 113, 0.35)";
+      };
+
+      delBtn.onclick = async () => {
+        if (!confirm(`Remove "${s.name}"? This cannot be undone.`)) return;
+        delBtn.disabled = true;
+        delBtn.textContent = "Removing...";
+        const { error } = await sb.from("shelters").delete().eq("id", s.id);
+        if (error) {
+          alert(error.message);
+          delBtn.disabled = false;
+          delBtn.textContent = "Remove";
+          return;
+        }
+        load();
+      };
+
+      updateBtn.insertAdjacentElement("afterend", delBtn);
+    });
+  }
+
+  q("#sadd").onclick = async () => {
+    const name = q("#sn").value.trim();
+    const barangay_id = Number(q("#sb").value);
+    const capacity = Number(q("#sc").value);
+    if (!name || !barangay_id || !Number.isInteger(capacity) || capacity < 1) {
+      q("#serr").textContent = "Enter a name, a barangay and a capacity of at least 1.";
+      return;
+    }
+    const { error } = await sb.from("shelters").insert({ name, barangay_id, capacity });
+    q("#serr").textContent = error ? error.message : "";
+    if (error) return;
+    q("#sn").value = "";
+    q("#sc").value = "";
+    load();
+  };
+
+  bindActions(load, abort.signal);
+  await load();
+  return { refresh: load, stop() { alive = false; abort.abort(); } };
 }
