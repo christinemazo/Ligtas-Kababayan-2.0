@@ -1,6 +1,6 @@
 import 'react-native-url-polyfill/auto';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, BackHandler, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, BackHandler, StyleSheet, Text, Vibration, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -34,6 +34,7 @@ export default function App() {
   const [offline, setOffline] = useState(false);
   const [msg, setMsg] = useState('');
   const mineRef = useRef(null);
+  const notifiedAckRef = useRef(null); // tracks clientId we already alerted for 'ack'
   const toastTimer = useRef(null);
   const sendingRef = useRef(false);
   const [ready, setReady] = useState(false);
@@ -44,8 +45,23 @@ export default function App() {
   const toast = useCallback((text) => {
     setMsg(text);
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setMsg(''), 3000);
+    toastTimer.current = setTimeout(() => setMsg(''), 4000);
   }, []);
+
+  // Fires once when an active SOS transitions to 'ack' (Acknowledged)
+  const notifyRescuerOnTheWay = useCallback(
+    (clientId) => {
+      if (!clientId || notifiedAckRef.current === clientId) return;
+      notifiedAckRef.current = clientId;
+      Vibration.vibrate([0, 300, 150, 300]);
+      toast('SOS Acknowledged! A rescuer is now on the way.');
+      Alert.alert(
+        'SOS Acknowledged',
+        'Rescue responders have received your SOS and are now on the way to your location. Stay safe and keep your phone nearby.'
+      );
+    },
+    [toast]
+  );
 
   const patchMine = useCallback((clientId, patch) => {
     if (mineRef.current?.clientId !== clientId) return;
@@ -80,6 +96,9 @@ export default function App() {
         const raw = await AsyncStorage.getItem('lk_active');
         const saved = raw ? JSON.parse(raw) : null;
         if (saved?.clientId && saved.userId && !saved.error && saved.status !== 'done') {
+          if (saved.status === 'ack') {
+            notifiedAckRef.current = saved.clientId;
+          }
           mineRef.current = { ...saved, sending: false };
           setMine(mineRef.current);
           if (saved.id) {
@@ -90,7 +109,11 @@ export default function App() {
                   setMine(null);
                   AsyncStorage.removeItem('lk_active').catch(() => {});
                 } else if (st) {
+                  const prevStatus = mineRef.current?.status;
                   patchMine(saved.clientId, { status: st });
+                  if (st === 'ack' && prevStatus !== 'ack') {
+                    notifyRescuerOnTheWay(saved.clientId);
+                  }
                 }
               })
               .catch(() => {});
@@ -103,7 +126,7 @@ export default function App() {
       }
       setReady(true);
     })();
-  }, [patchMine]);
+  }, [patchMine, notifyRescuerOnTheWay]);
 
   const handleMapPick = useCallback((c) => {
     setPinnedManual(true);
@@ -147,6 +170,7 @@ export default function App() {
     }
     await authSignOut().catch(() => {});
     mineRef.current = null;
+    notifiedAckRef.current = null;
     setMine(null);
     AsyncStorage.removeItem('lk_active').catch(() => {});
     setScr('home');
@@ -245,6 +269,7 @@ export default function App() {
         }
       }
       mineRef.current = null;
+      notifiedAckRef.current = null;
       setMine(null);
       await AsyncStorage.removeItem('lk_active').catch(() => {});
       setScr('home');
@@ -267,20 +292,37 @@ export default function App() {
 
   useEffect(() => NetInfo.addEventListener((state) => setOffline(state.isConnected === false)), []);
 
+  // Poll SOS status across all screens whenever an SOS is active
   useEffect(() => {
-    if (!user || (scr !== 'sent' && scr !== 'home') || !mine?.id) return;
+    if (!user || !mine?.id || mine?.status === 'done') return;
     const id = mine.clientId;
-    const timer = setInterval(async () => {
+    const checkStatus = async () => {
       if (AppState.currentState !== 'active') return;
       try {
         const status = await getStatus(id);
-        if (status) patchMine(id, { status });
+        if (!status) return;
+        const prevStatus = mineRef.current?.status;
+        if (status === 'done') {
+          mineRef.current = null;
+          notifiedAckRef.current = null;
+          setMine(null);
+          AsyncStorage.removeItem('lk_active').catch(() => {});
+          toast('Your SOS has been marked as Rescued.');
+          return;
+        }
+        patchMine(id, { status });
+        if (status === 'ack' && prevStatus !== 'ack') {
+          notifyRescuerOnTheWay(id);
+        }
       } catch {
         // offline
       }
-    }, 8000);
+    };
+
+    checkStatus();
+    const timer = setInterval(checkStatus, 5000);
     return () => clearInterval(timer);
-  }, [user, scr, mine?.id, mine?.clientId, patchMine]);
+  }, [user, mine?.id, mine?.clientId, mine?.status, patchMine, notifyRescuerOnTheWay, toast]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
