@@ -24,7 +24,15 @@ const OPEN_HOURS = 3;
 const isOpen = (m) =>
   !!m && !m.error && m.status !== 'done' && Date.now() - (m.createdAt || 0) < OPEN_HOURS * 3600 * 1000;
 
-const saveMine = (m) => AsyncStorage.setItem('lk_active', JSON.stringify(m)).catch(() => {});
+const activeKey = (uid) => `lk_active_${uid}`;
+const saveMine = (m) => {
+  if (!m?.userId) return Promise.resolve();
+  return AsyncStorage.setItem(activeKey(m.userId), JSON.stringify(m)).catch(() => {});
+};
+const clearMineStorage = (uid) => {
+  if (!uid) return Promise.resolve();
+  return AsyncStorage.removeItem(activeKey(uid)).catch(() => {});
+};
 
 export default function App() {
   const [dark, setDark] = useState(false);
@@ -38,6 +46,10 @@ export default function App() {
   const [msg, setMsg] = useState('');
   const mineRef = useRef(null);
   const notifiedAckRef = useRef(null);
+  // Only allow 'ack' for a given clientId once 'new' has been observed for that clientId
+  const confirmedNewRef = useRef(new Set());
+  // Auto-open live status once per login session when an open SOS is restored
+  const restoredForUserRef = useRef(null);
   const toastTimer = useRef(null);
   const sendingRef = useRef(false);
   const [ready, setReady] = useState(false);
@@ -90,7 +102,12 @@ export default function App() {
 
   const patchMine = useCallback((clientId, patch) => {
     if (mineRef.current?.clientId !== clientId) return;
-    mineRef.current = { ...mineRef.current, ...patch };
+    const nextPatch = { ...patch };
+    // Never let a report jump straight to 'ack' before 'new' has been seen for this clientId
+    if (nextPatch.status === 'ack' && !confirmedNewRef.current.has(clientId)) {
+      nextPatch.status = 'new';
+    }
+    mineRef.current = { ...mineRef.current, ...nextPatch };
     setMine(mineRef.current);
     saveMine(mineRef.current);
   }, []);
@@ -101,7 +118,11 @@ export default function App() {
       setAuthReady(true);
     });
     const { data } = sb.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
+      const nextUser = session?.user ?? null;
+      if (!nextUser) {
+        restoredForUserRef.current = null;
+      }
+      setUser(nextUser);
     });
     return () => data.subscription.unsubscribe();
   }, []);
@@ -115,7 +136,7 @@ export default function App() {
     return () => sub.remove();
   }, []);
 
-  // Restore active SOS from local storage AND Supabase whenever userId signs in
+  // Restore this user's open SOS on startup or re-login and open Live Status once per session
   useEffect(() => {
     if (!userId) {
       setReady(true);
@@ -125,41 +146,54 @@ export default function App() {
     let cancelled = false;
     (async () => {
       try {
-        const raw = await AsyncStorage.getItem('lk_active');
+        const raw = await AsyncStorage.getItem(activeKey(userId));
         const saved = raw ? JSON.parse(raw) : null;
+        let knownClientId = null;
 
-        if (saved?.clientId && saved.userId === userId && !saved.error && saved.status !== 'done') {
+        if (saved?.clientId && !saved.error && saved.status !== 'done') {
+          knownClientId = saved.clientId;
+          confirmedNewRef.current.add(saved.clientId);
           if (saved.status === 'ack') {
             notifiedAckRef.current = saved.clientId;
           }
-          mineRef.current = { ...saved, sending: false };
-          if (!cancelled) setMine(mineRef.current);
+          mineRef.current = { ...saved, userId, sending: false };
+          if (!cancelled) {
+            setMine(mineRef.current);
+            if (restoredForUserRef.current !== userId) {
+              restoredForUserRef.current = userId;
+              setScr('sent');
+            }
+          }
         } else {
-          // Clear any stale error ('SOS Not Sent') or foreign-user cache
           mineRef.current = null;
           if (!cancelled) setMine(null);
-          AsyncStorage.removeItem('lk_active').catch(() => {});
+          clearMineStorage(userId);
         }
 
-        // Sync with Supabase so signing back in restores any open ('new' or 'ack') SOS
-        const remote = await getActiveReport(userId).catch(() => null);
+        const remote = await getActiveReport(userId, knownClientId).catch(() => null);
         if (cancelled) return;
 
         if (remote) {
+          confirmedNewRef.current.add(remote.clientId);
           if (remote.status === 'ack') {
             notifiedAckRef.current = remote.clientId;
           }
           mineRef.current = remote;
           setMine(remote);
           saveMine(remote);
+          if (restoredForUserRef.current !== userId) {
+            restoredForUserRef.current = userId;
+            setScr('sent');
+          }
         } else if (mineRef.current?.id) {
           mineRef.current = null;
           notifiedAckRef.current = null;
           setMine(null);
-          AsyncStorage.removeItem('lk_active').catch(() => {});
+          clearMineStorage(userId);
+          setScr('home');
         }
       } catch {
-        // ignore storage errors
+        // ignore unreadable storage
       }
       if (!cancelled) setReady(true);
     })();
@@ -184,9 +218,9 @@ export default function App() {
       setScr('sent');
       return;
     }
-    // Check Supabase before opening SOS form in case an open report exists remotely
     const remote = await getActiveReport(user.id).catch(() => null);
     if (remote) {
+      confirmedNewRef.current.add(remote.clientId);
       if (remote.status === 'ack') {
         notifiedAckRef.current = remote.clientId;
       }
@@ -216,6 +250,7 @@ export default function App() {
     setScr('shelters');
   };
 
+  // Sign out clears in-memory state ONLY, keeping lk_active_${userId} so re-login restores Live Status
   const handleSignOut = async () => {
     const m = mineRef.current;
     if (m && (m.sending || (!m.id && !m.error))) {
@@ -225,8 +260,8 @@ export default function App() {
     await authSignOut().catch(() => {});
     mineRef.current = null;
     notifiedAckRef.current = null;
+    restoredForUserRef.current = null;
     setMine(null);
-    AsyncStorage.removeItem('lk_active').catch(() => {});
     setScr('home');
     toast('Signed out');
   };
@@ -236,10 +271,10 @@ export default function App() {
       setScr('home');
       return;
     }
-    const previous = mineRef.current;
     const profile = JSON.parse((await AsyncStorage.getItem('lk_profile')) || '{}');
+    const newClientId = Crypto.randomUUID();
     const report = {
-      clientId: Crypto.randomUUID(),
+      clientId: newClientId,
       level,
       lat: currentLoc.lat,
       lng: currentLoc.lng,
@@ -249,6 +284,12 @@ export default function App() {
       vul: [],
       desc: currentLoc.label || '',
     };
+
+    // Completely reset old SOS references for this fresh request
+    notifiedAckRef.current = null;
+    confirmedNewRef.current.delete(newClientId);
+    await clearMineStorage(user.id);
+
     mineRef.current = {
       ...report,
       id: null,
@@ -264,14 +305,18 @@ export default function App() {
 
     try {
       const res = await submitReport(report);
-      patchMine(report.clientId, { id: res.report_code, sending: false });
+      confirmedNewRef.current.add(newClientId);
+      patchMine(newClientId, {
+        id: res?.report_code || res?.code || 'SENT',
+        status: 'new',
+        sending: false,
+      });
     } catch (e) {
       if (e.permanent) {
         if (failKind(e) === 'ongoing') {
-          const existing =
-            (previous && !previous.error ? previous : null) ||
-            (await getActiveReport(user.id).catch(() => null));
+          const existing = await getActiveReport(user.id).catch(() => null);
           if (existing) {
+            confirmedNewRef.current.add(existing.clientId);
             if (existing.status === 'ack') {
               notifiedAckRef.current = existing.clientId;
             }
@@ -280,19 +325,16 @@ export default function App() {
             saveMine(existing);
             toast('You already have an open request. Showing its status.');
           } else {
-            // Clear failed draft and return home instead of leaving a stuck "SOS Not Sent" card
-            mineRef.current = null;
-            setMine(null);
-            AsyncStorage.removeItem('lk_active').catch(() => {});
-            setScr('home');
-            toast('You already have an open SOS request on your account.');
+            patchMine(newClientId, { error: 'ongoing', sending: false });
+            clearMineStorage(user.id);
           }
         } else {
-          patchMine(report.clientId, { error: failKind(e), sending: false });
+          patchMine(newClientId, { error: failKind(e), sending: false });
+          clearMineStorage(user.id);
         }
       } else {
         await enqueue(report);
-        patchMine(report.clientId, { sending: false });
+        patchMine(newClientId, { sending: false });
       }
     }
   };
@@ -328,6 +370,15 @@ export default function App() {
   const handleRescued = async () => {
     if (!user || !mineRef.current) return;
     const m = mineRef.current;
+
+    // Immediately clear active SOS state so it disappears right away
+    mineRef.current = null;
+    notifiedAckRef.current = null;
+    confirmedNewRef.current.delete(m.clientId);
+    setMine(null);
+    setScr('home');
+    await clearMineStorage(user.id);
+
     try {
       if (m.id) {
         await confirmRescued(m.clientId);
@@ -338,14 +389,9 @@ export default function App() {
           await AsyncStorage.setItem('lk_queue', JSON.stringify(filtered));
         }
       }
-      mineRef.current = null;
-      notifiedAckRef.current = null;
-      setMine(null);
-      await AsyncStorage.removeItem('lk_active').catch(() => {});
-      setScr('home');
       toast('Glad you are safe! Your SOS has been marked as Rescued.');
-    } catch (e) {
-      toast(`Could not confirm rescue: ${e?.message || 'Check your signal'}`);
+    } catch {
+      toast('Marked as Rescued on your device. You can request a new SOS anytime.');
     }
   };
 
@@ -353,7 +399,8 @@ export default function App() {
     if (!ready || !userId) return;
     return startAutoFlush(
       (report, res) => {
-        patchMine(report.clientId, { id: res.report_code });
+        confirmedNewRef.current.add(report.clientId);
+        patchMine(report.clientId, { id: res.report_code, status: 'new' });
         toast('Signal is back. Your SOS was sent.');
       },
       (report, e) => patchMine(report.clientId, { error: failKind(e) })
@@ -362,6 +409,7 @@ export default function App() {
 
   useEffect(() => NetInfo.addEventListener((state) => setOffline(state.isConnected === false)), []);
 
+  // Poll status strictly for the active report's clientId
   useEffect(() => {
     if (!user || !mine?.id || mine?.status === 'done') return;
     const id = mine.clientId;
@@ -369,18 +417,29 @@ export default function App() {
       if (AppState.currentState !== 'active') return;
       try {
         const status = await getStatus(id);
-        if (!status) return;
+        if (!status || mineRef.current?.clientId !== id) return;
         const prevStatus = mineRef.current?.status;
+
         if (status === 'done') {
           mineRef.current = null;
           notifiedAckRef.current = null;
+          confirmedNewRef.current.delete(id);
           setMine(null);
-          AsyncStorage.removeItem('lk_active').catch(() => {});
+          clearMineStorage(user.id);
+          setScr('home');
           toast('Your SOS has been marked as Rescued.');
           return;
         }
-        patchMine(id, { status });
-        if (status === 'ack' && prevStatus !== 'ack') {
+
+        if (status === 'new') {
+          confirmedNewRef.current.add(id);
+          if (prevStatus !== 'new') patchMine(id, { status: 'new' });
+          return;
+        }
+
+        // Only transition to 'ack' after 'new' has been confirmed for this exact clientId
+        if (status === 'ack' && prevStatus === 'new' && confirmedNewRef.current.has(id)) {
+          patchMine(id, { status: 'ack' });
           notifyRescuerOnTheWay(id);
         }
       } catch {
@@ -388,7 +447,6 @@ export default function App() {
       }
     };
 
-    checkStatus();
     const timer = setInterval(checkStatus, 5000);
     return () => clearInterval(timer);
   }, [user, mine?.id, mine?.clientId, mine?.status, patchMine, notifyRescuerOnTheWay, toast]);
@@ -411,7 +469,7 @@ export default function App() {
           {!user ? (
             <SafeAreaView style={[s.root, { backgroundColor: '#102A43' }]}>
               <StatusBar style="light" />
-              <Account initialMode="welcome" onDone={() => setScr('home')} />
+              <Account initialMode="welcome" onDone={() => {}} />
               {msg ? (
                 <View style={s.toast}>
                   <Text style={s.toastText}>{msg}</Text>

@@ -32,6 +32,8 @@ export async function submitReport(report) {
 
 // Fetch the current status ('new' | 'ack' | 'done') of a report by client_id.
 export async function getStatus(clientId) {
+  if (!clientId) return null;
+
   const { data, error } = await sb
     .from('reports')
     .select('status')
@@ -60,24 +62,23 @@ const mapRemoteReport = (row, userId) => ({
   userId,
 });
 
-// Recover any open ('new' or 'ack') SOS report for the signed-in user regardless of FK column naming.
-export async function getActiveReport(userId) {
+// Recover any open ('new' or 'ack') SOS report owned by the signed-in user.
+export async function getActiveReport(userId, knownClientId = null) {
   if (!userId) return null;
 
-  // 1. Try optional RPC if your database defines one
-  try {
-    const { data: rpcData, error: rpcErr } = await sb.rpc('get_my_active_report');
-    if (!rpcErr && rpcData) {
-      const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
-      if (row && (row.status === 'new' || row.status === 'ack')) {
-        return mapRemoteReport(row, userId);
-      }
+  if (knownClientId) {
+    const { data: exact, error: exactErr } = await sb
+      .from('reports')
+      .select('*')
+      .eq('client_id', knownClientId)
+      .in('status', ['new', 'ack'])
+      .maybeSingle();
+
+    if (!exactErr && exact) {
+      return mapRemoteReport(exact, userId);
     }
-  } catch {
-    // RPC not present; fall through to table query
   }
 
-  // 2. Query open ('new' or 'ack') reports visible to this authenticated user
   const { data, error } = await sb
     .from('reports')
     .select('*')
@@ -87,16 +88,14 @@ export async function getActiveReport(userId) {
 
   if (error || !Array.isArray(data) || data.length === 0) return null;
 
-  // Match whichever user column your schema uses (or the sole RLS-scoped row)
-  const mine =
-    data.find(
-      (r) =>
-        r.user_id === userId ||
-        r.citizen_id === userId ||
-        r.reporter_id === userId ||
-        r.auth_user_id === userId ||
-        r.account_id === userId
-    ) || (data.length === 1 ? data[0] : null);
+  const mine = data.find(
+    (r) =>
+      r.user_id === userId ||
+      r.citizen_id === userId ||
+      r.reporter_id === userId ||
+      r.auth_user_id === userId ||
+      r.account_id === userId
+  );
 
   return mine ? mapRemoteReport(mine, userId) : null;
 }
@@ -117,8 +116,19 @@ export async function updateDetails(clientId, details) {
   if (error) throw error;
 }
 
-// Mark an acknowledged SOS as 'done' when the citizen confirms they have been rescued.
+// Mark an SOS as 'done' when the citizen confirms they have been rescued.
 export async function confirmRescued(clientId) {
+  if (!clientId) return;
+
+  for (const fnName of ['confirm_rescued', 'mark_rescued', 'resolve_report']) {
+    try {
+      const { error: rpcErr } = await sb.rpc(fnName, { p_client_id: clientId });
+      if (!rpcErr) return;
+    } catch {
+      // try next RPC or fall back to direct table update
+    }
+  }
+
   const { error } = await sb
     .from('reports')
     .update({ status: 'done' })
