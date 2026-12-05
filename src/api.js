@@ -55,7 +55,7 @@ const mapRemoteReport = (row, userId) => ({
   phone: row.phone || '',
   head: row.head || '',
   vul: Array.isArray(row.vul) ? row.vul : [],
-  desc: row.desc || '',
+  desc: row.descr || row.desc || '',
   error: null,
   sending: false,
   createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
@@ -100,18 +100,22 @@ export async function getActiveReport(userId, knownClientId = null) {
   return mine ? mapRemoteReport(mine, userId) : null;
 }
 
-// Update optional emergency details on an open SOS.
+// Update emergency details on an open SOS via the citizen RPC defined in schema.sql.
 export async function updateDetails(clientId, details) {
-  const { error } = await sb
-    .from('reports')
-    .update({
-      name: details.name || '',
-      phone: details.phone || '',
-      head: details.head || '',
-      vul: details.vul || [],
-      desc: details.desc || '',
-    })
-    .eq('client_id', clientId);
+  if (!clientId) throw new Error('Missing SOS report reference.');
+
+  const { error } = await sb.rpc('update_report_details', {
+    p_client_id: clientId,
+    p_name: (details.name ?? details.full_name ?? '').trim(),
+    p_phone: (details.phone ?? details.contact_number ?? '').trim(),
+    p_head: (details.head ?? '').trim(),
+    p_vul: Array.isArray(details.vul)
+      ? details.vul
+      : Array.isArray(details.conditions)
+        ? details.conditions
+        : [],
+    p_desc: (details.desc ?? details.descr ?? details.landmark ?? '').trim(),
+  });
 
   if (error) throw error;
 }
