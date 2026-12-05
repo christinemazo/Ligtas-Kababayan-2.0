@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { sendResetCode, setNewPassword, signIn, signUp, verifyResetCode } from '../auth';
 import { T, st } from './Styles';
+
+const APP_LOGO = require('../../assets/AppIcon2.png');
 
 // Clean interactive input row with left icon, focus highlight, and optional right element.
 function IconInput({
@@ -214,7 +216,7 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
         <View style={st.authWelcomeTop}>
           <View style={st.authBrandOuterRing}>
             <View style={st.authBrandBadge}>
-              <Ionicons name="shield-checkmark" size={36} color={T.white} />
+              <Image source={APP_LOGO} style={st.authBrandLogoImg} resizeMode="cover" />
             </View>
           </View>
           <Text style={st.authBrandName}>LIGTAS KABABAYAN</Text>
