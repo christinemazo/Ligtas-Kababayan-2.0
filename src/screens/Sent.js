@@ -74,23 +74,54 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
   };
 
   const statusTitle = mine.error
-    ? 'SOS NOT SENT'
+    ? 'SOS Not Sent'
     : sent
-      ? 'SOS request submitted'
+      ? isReceivedByAdmin
+        ? 'Rescuer On The Way'
+        : 'SOS Request Submitted'
       : mine.sending
-        ? 'Sending your request...'
-        : 'Saved on this device';
+        ? 'Sending Your Request...'
+        : 'Saved Offline on Device';
 
   const sheetHeader = (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-      <View style={{ flex: 1 }}>
-        <Text style={{ fontSize: 18, fontWeight: '800', color: '#202124' }}>
+      <View style={{ flex: 1, paddingRight: 8 }}>
+        <Text
+          style={{
+            fontSize: 18.5,
+            fontWeight: '800',
+            color: mine.error ? T.red : isReceivedByAdmin ? T.green : T.navy,
+            letterSpacing: -0.3,
+          }}
+        >
           {statusTitle}
         </Text>
-        <Text style={{ fontSize: 12, color: '#5F6368', marginTop: 2 }}>
+        <Text style={{ fontSize: 12, color: T.muted, marginTop: 2 }}>
           {sent ? `Reference ID: ${mine.id} · Drag down for map` : 'Drag down to view map'}
         </Text>
       </View>
+
+      {sent && !mine.error && (
+        <View
+          style={{
+            backgroundColor: isReceivedByAdmin ? T.greenSoft : T.blueSoft,
+            paddingHorizontal: 10,
+            paddingVertical: 5,
+            borderRadius: 999,
+          }}
+        >
+          <Text
+            style={{
+              color: isReceivedByAdmin ? T.green : T.blue,
+              fontSize: 11,
+              fontWeight: '800',
+              letterSpacing: 0.5,
+            }}
+          >
+            {isReceivedByAdmin ? 'ACKNOWLEDGED' : 'LIVE'}
+          </Text>
+        </View>
+      )}
     </View>
   );
 
@@ -110,13 +141,13 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
             accessibilityRole="button"
             accessibilityLabel="Back to map"
           >
-            <Ionicons name="arrow-back" size={22} color="#202124" />
+            <Ionicons name="arrow-back" size={20} color={T.navy} />
           </Pressable>
-          <View style={{ flex: 1, marginLeft: 10 }}>
-            <Text style={{ fontSize: 16, fontWeight: '700', color: '#202124' }}>
+          <View style={{ flex: 1, marginLeft: 11 }}>
+            <Text style={{ fontSize: 15.5, fontWeight: '800', color: T.navy, letterSpacing: -0.2 }}>
               Active Rescue Status
             </Text>
-            <Text style={{ fontSize: 12, color: '#5F6368' }}>
+            <Text style={{ fontSize: 12, color: T.muted, marginTop: 1 }}>
               Tap arrow to return to main map controls
             </Text>
           </View>
@@ -124,12 +155,12 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
       </FadeBar>
 
       {/* Swipeable Bottom Sheet for SOS Status & Rescued Confirmation */}
-      <BottomSheet header={sheetHeader} expandedRatio={0.78} collapsedHeight={135} startExpanded>
+      <BottomSheet header={sheetHeader} expandedRatio={0.80} collapsedHeight={138} startExpanded>
         {({ isExpanded }) =>
           mine.error ? (
             <ScrollView scrollEnabled={isExpanded} showsVerticalScrollIndicator={false}>
-              <View style={[st.statusBox, { backgroundColor: T.redSoft }]}>
-                <Text style={{ color: T.red, fontSize: 20, fontWeight: '900' }}>
+              <View style={[st.statusBox, { backgroundColor: T.redSoft, borderWidth: 1, borderColor: 'rgba(198, 40, 40, 0.2)' }]}>
+                <Text style={{ color: T.red, fontSize: 19, fontWeight: '800' }}>
                   SOS NOT SENT
                 </Text>
                 <Text style={[st.body, { marginTop: 8 }]}>
@@ -154,8 +185,46 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
               scrollEnabled={isExpanded}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{ paddingBottom: 28 }}
+              contentContainerStyle={{ paddingBottom: 30 }}
             >
+              {/* Rescuer On The Way Banner when Acknowledged */}
+              {isReceivedByAdmin && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 11,
+                    backgroundColor: T.greenSoft,
+                    borderWidth: 1.2,
+                    borderColor: T.green,
+                    borderRadius: 16,
+                    padding: 14,
+                    marginBottom: 14,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: 19,
+                      backgroundColor: T.green,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Ionicons name="navigate" size={19} color={T.white} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: T.green, fontSize: 14.5, fontWeight: '800' }}>
+                      Rescuer is on the way!
+                    </Text>
+                    <Text style={{ color: T.text, fontSize: 12.5, lineHeight: 18, marginTop: 2 }}>
+                      Dispatchers have acknowledged your SOS. Stay visible and keep your phone nearby.
+                    </Text>
+                  </View>
+                </View>
+              )}
+
               {/* Citizen Rescue Confirmation Button (enabled only once received in admin) */}
               {mine.status !== 'done' && (
                 <View style={{ marginBottom: 14 }}>
@@ -164,18 +233,19 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                       confirming
                         ? 'Confirming rescue...'
                         : isReceivedByAdmin
-                          ? 'I have been rescued'
-                          : 'Waiting for admin to receive SOS'
+                          ? 'I Have Been Rescued'
+                          : 'Waiting for Admin to Receive SOS'
                     }
                     onPress={confirmRescuePress}
                     disabled={confirming || !isReceivedByAdmin}
                     style={{
-                      backgroundColor: isReceivedByAdmin ? T.green : '#9AA0A6',
-                      borderRadius: 24,
+                      backgroundColor: isReceivedByAdmin ? T.green : T.disabled,
+                      borderRadius: 999,
+                      minHeight: 48,
                     }}
                   />
                   {!isReceivedByAdmin && (
-                    <Text style={{ fontSize: 12, color: '#5F6368', textAlign: 'center', marginTop: 6 }}>
+                    <Text style={{ fontSize: 12, color: T.muted, textAlign: 'center', marginTop: 6 }}>
                       You can confirm rescue once dispatchers mark your SOS as received.
                     </Text>
                   )}
@@ -185,16 +255,16 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
               {/* Progress Steps */}
               <View
                 style={{
-                  backgroundColor: '#F8F9FA',
-                  borderRadius: 16,
-                  padding: 14,
+                  backgroundColor: T.background,
+                  borderRadius: 18,
+                  padding: 16,
                   borderWidth: 1,
-                  borderColor: '#E8EAED',
+                  borderColor: T.border,
                   marginBottom: 14,
                 }}
               >
-                <Text style={[st.h3, { fontSize: 16, marginBottom: 12 }]}>
-                  Response progress
+                <Text style={[st.h3, { fontSize: 15.5, marginBottom: 14 }]}>
+                  Response Progress
                 </Text>
 
                 {STEPS.map((step, index) => {
@@ -211,7 +281,7 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                     >
                       <View style={[st.stepDot, done && st.stepDotDone]}>
                         <Text
-                          style={{ color: done ? T.white : T.muted, fontWeight: '900' }}
+                          style={{ color: done ? T.white : T.muted, fontWeight: '800', fontSize: 13 }}
                         >
                           {done ? '✓' : index + 1}
                         </Text>
@@ -220,8 +290,8 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                         style={[
                           st.stepText,
                           {
-                            color: current ? T.green : T.text,
-                            fontWeight: current ? '900' : '700',
+                            color: current ? T.green : done ? T.navy : T.muted,
+                            fontWeight: current ? '800' : '700',
                           },
                         ]}
                       >
@@ -249,14 +319,14 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
               {/* Emergency Details Form */}
               <View
                 style={{
-                  backgroundColor: '#F8F9FA',
-                  borderRadius: 16,
-                  padding: 14,
+                  backgroundColor: T.background,
+                  borderRadius: 18,
+                  padding: 16,
                   borderWidth: 1,
-                  borderColor: '#E8EAED',
+                  borderColor: T.border,
                 }}
               >
-                <Text style={st.h2}>Your emergency details (Optional) </Text>
+                <Text style={[st.h2, { fontSize: 17 }]}>Emergency Details (Optional)</Text>
                 <Text style={[st.small, { marginTop: 4, marginBottom: 14 }]}>
                   Add details to help responders locate and assist you faster.
                 </Text>
@@ -316,10 +386,10 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                 />
 
                 <Btn
-                  title={saving ? 'Saving details...' : 'Save emergency details'}
+                  title={saving ? 'Saving details...' : 'Save Emergency Details'}
                   onPress={save}
                   disabled={saving || !!mine.sending}
-                  style={s.mt12}
+                  style={[s.mt12, { borderRadius: 999 }]}
                 />
               </View>
             </ScrollView>

@@ -52,24 +52,26 @@ export default function Shelters({ onBack }) {
 
   const sheetHeader = (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-      <View style={{ flex: 1 }}>
-        <Text style={{ fontSize: 19, fontWeight: '800', color: '#202124' }}>
+      <View style={{ flex: 1, paddingRight: 8 }}>
+        <Text style={{ fontSize: 19, fontWeight: '800', color: T.navy, letterSpacing: -0.3 }}>
           Evacuation Shelters
         </Text>
-        <Text style={{ fontSize: 12, color: '#5F6368', marginTop: 2 }}>
-          Drag down to view map · Live safe center capacity
+        <Text style={{ fontSize: 12, color: T.muted, marginTop: 2 }}>
+          Live safe center capacity · Drag down for map
         </Text>
       </View>
 
       <View
         style={{
-          backgroundColor: '#E8F0FE',
-          paddingHorizontal: 10,
-          paddingVertical: 5,
-          borderRadius: 16,
+          backgroundColor: T.navySoft,
+          borderWidth: 1,
+          borderColor: 'rgba(16, 42, 67, 0.12)',
+          paddingHorizontal: 11,
+          paddingVertical: 6,
+          borderRadius: 999,
         }}
       >
-        <Text style={{ color: '#1A73E8', fontSize: 12, fontWeight: '700' }}>
+        <Text style={{ color: T.navy, fontSize: 11.5, fontWeight: '800' }}>
           {openCount} Open · {totalSlots} Slots
         </Text>
       </View>
@@ -78,7 +80,7 @@ export default function Shelters({ onBack }) {
 
   return (
     <View style={{ flex: 1 }} pointerEvents="box-none">
-      {/* Top Floating Google Maps Search & Back Pill */}
+      {/* Top Floating Search & Back Pill */}
       <FadeBar style={st.gmapsTopArea}>
         <View style={st.gmapsNavPill}>
           <Pressable
@@ -88,13 +90,13 @@ export default function Shelters({ onBack }) {
             accessibilityRole="button"
             accessibilityLabel="Back to map"
           >
-            <Ionicons name="arrow-back" size={22} color="#202124" />
+            <Ionicons name="arrow-back" size={20} color={T.navy} />
           </Pressable>
 
           <TextInput
-            style={[st.gmapsSearchInput, { marginLeft: 10 }]}
+            style={[st.gmapsSearchInput, { marginLeft: 11 }]}
             placeholder="Filter shelters or barangay..."
-            placeholderTextColor="#5F6368"
+            placeholderTextColor={T.muted}
             value={filter}
             onChangeText={setFilter}
             accessibilityLabel="Filter evacuation shelters"
@@ -102,7 +104,7 @@ export default function Shelters({ onBack }) {
 
           {filter.length > 0 && (
             <Pressable onPress={() => setFilter('')} hitSlop={8} style={{ paddingHorizontal: 6 }}>
-              <Ionicons name="close-circle" size={18} color="#80868B" />
+              <Ionicons name="close-circle" size={18} color={T.muted} />
             </Pressable>
           )}
 
@@ -112,32 +114,32 @@ export default function Shelters({ onBack }) {
             style={{ paddingHorizontal: 8 }}
             accessibilityLabel="Refresh shelters"
           >
-            <Ionicons name="refresh" size={20} color="#1A73E8" />
+            <Ionicons name="refresh" size={20} color={T.navy} />
           </Pressable>
         </View>
       </FadeBar>
 
-      {/* Swipeable Google Maps Bottom Sheet for Shelters */}
-      <BottomSheet header={sheetHeader} expandedRatio={0.75} collapsedHeight={115} startExpanded>
+      {/* Swipeable Bottom Sheet for Shelters */}
+      <BottomSheet header={sheetHeader} expandedRatio={0.76} collapsedHeight={118} startExpanded>
         {({ isExpanded }) =>
           loading ? (
             <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-              <ActivityIndicator size="large" color="#1A73E8" />
-              <Text style={{ color: '#5F6368', fontSize: 13, marginTop: 10 }}>
+              <ActivityIndicator size="large" color={T.navy} />
+              <Text style={{ color: T.muted, fontSize: 13, marginTop: 10, fontWeight: '600' }}>
                 Loading evacuation centers...
               </Text>
             </View>
           ) : error ? (
-            <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-              <Ionicons name="cloud-offline-outline" size={32} color="#D93025" />
-              <Text style={{ color: '#3C4043', fontSize: 14, textAlign: 'center', marginTop: 8 }}>
+            <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16 }}>
+              <Ionicons name="cloud-offline-outline" size={34} color={T.red} />
+              <Text style={{ color: T.text, fontSize: 14, textAlign: 'center', marginTop: 8 }}>
                 {error}
               </Text>
               <Pressable
                 onPress={load}
-                style={[st.gmapsSecPill, { marginTop: 12, flex: 0, paddingHorizontal: 20 }]}
+                style={[st.gmapsSecPill, { marginTop: 14, flex: 0, paddingHorizontal: 22 }]}
               >
-                <Ionicons name="refresh" size={16} color="#1A73E8" />
+                <Ionicons name="refresh" size={16} color={T.navy} />
                 <Text style={st.gmapsSecPillText}>Try again</Text>
               </Pressable>
             </View>
@@ -146,10 +148,10 @@ export default function Shelters({ onBack }) {
               scrollEnabled={isExpanded}
               style={{ flex: 1, marginTop: 8 }}
               contentContainerStyle={{ paddingBottom: 24 }}
-              showsVerticalScrollIndicator
+              showsVerticalScrollIndicator={false}
             >
               {filtered.length === 0 ? (
-                <Text style={{ color: '#5F6368', textAlign: 'center', paddingVertical: 24 }}>
+                <Text style={{ color: T.muted, textAlign: 'center', paddingVertical: 28 }}>
                   No evacuation shelters match your search.
                 </Text>
               ) : (
@@ -164,12 +166,12 @@ export default function Shelters({ onBack }) {
                     <View
                       key={item.id}
                       style={{
-                        backgroundColor: '#F8F9FA',
-                        borderWidth: 1,
-                        borderColor: '#E8EAED',
-                        borderRadius: 16,
-                        padding: 14,
-                        marginBottom: 10,
+                        backgroundColor: T.background,
+                        borderWidth: 1.2,
+                        borderColor: full ? 'rgba(198, 40, 40, 0.2)' : T.border,
+                        borderRadius: 18,
+                        padding: 15,
+                        marginBottom: 11,
                       }}
                     >
                       <View
@@ -179,14 +181,14 @@ export default function Shelters({ onBack }) {
                           justifyContent: 'space-between',
                         }}
                       >
-                        <View style={{ flex: 1, paddingRight: 8 }}>
-                          <Text style={{ fontSize: 16, fontWeight: '700', color: '#202124' }}>
+                        <View style={{ flex: 1, paddingRight: 10 }}>
+                          <Text style={{ fontSize: 16, fontWeight: '800', color: T.navy, letterSpacing: -0.2 }}>
                             {item.name}
                           </Text>
                           {!!item.barangay && (
-                            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 3 }}>
-                              <Ionicons name="location-outline" size={14} color="#5F6368" />
-                              <Text style={{ fontSize: 12, color: '#5F6368', marginLeft: 3 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
+                              <Ionicons name="location-outline" size={14} color={T.muted} />
+                              <Text style={{ fontSize: 12.5, color: T.muted, marginLeft: 4, fontWeight: '500' }}>
                                 Brgy. {item.barangay}
                               </Text>
                             </View>
@@ -211,7 +213,7 @@ export default function Shelters({ onBack }) {
                       </View>
 
                       {/* Capacity Progress Bar */}
-                      <View style={[st.bar, { marginTop: 10, marginBottom: 6 }]}>
+                      <View style={[st.bar, { marginTop: 12, marginBottom: 7 }]}>
                         <View
                           style={[
                             st.barFill,
@@ -224,13 +226,13 @@ export default function Shelters({ onBack }) {
                       </View>
 
                       <View style={st.between}>
-                        <Text style={{ fontSize: 12, color: '#5F6368' }}>
+                        <Text style={{ fontSize: 12.5, color: T.muted, fontWeight: '500' }}>
                           Occupied: {occ} / {item.capacity}
                         </Text>
                         <Text
                           style={{
-                            fontSize: 12,
-                            fontWeight: '700',
+                            fontSize: 12.5,
+                            fontWeight: '800',
                             color: full ? T.red : T.green,
                           }}
                         >

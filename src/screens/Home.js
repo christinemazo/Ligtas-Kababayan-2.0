@@ -75,7 +75,9 @@ function StatusBanner({ mine, onPress, onRescued }) {
   const title = failed
     ? 'SOS Not Sent'
     : sent
-      ? `Active SOS · ${STEPS[reached]}`
+      ? isReceivedByAdmin
+        ? 'Rescuer On The Way'
+        : `Active SOS · ${STEPS[reached]}`
       : mine.sending
         ? 'Sending SOS...'
         : 'SOS Queued Offline';
@@ -83,7 +85,7 @@ function StatusBanner({ mine, onPress, onRescued }) {
   const sub = failed
     ? 'Tap for details'
     : sent
-      ? `Ref: ${mine.id}`
+      ? `Ref: ${mine.id}${isReceivedByAdmin ? ' · Responders acknowledged' : ''}`
       : 'Waiting for connection';
 
   const bg = failed ? T.redSoft : sent ? T.greenSoft : T.yellowSoft;
@@ -142,22 +144,22 @@ function StatusBanner({ mine, onPress, onRescued }) {
       )}
 
       {!failed && mine.status !== 'done' && (
-        <View style={{ marginTop: 10 }}>
+        <View style={{ marginTop: 12 }}>
           <Btn
             small
             title={
               confirming
                 ? 'Confirming...'
                 : isReceivedByAdmin
-                  ? 'I have been rescued'
-                  : 'Waiting for admin to receive SOS'
+                  ? 'I Have Been Rescued'
+                  : 'Waiting for Admin to Receive SOS'
             }
             onPress={confirmRescuePress}
             disabled={confirming || !isReceivedByAdmin}
             style={{
-              backgroundColor: isReceivedByAdmin ? T.green : '#9AA0A6',
-              borderRadius: 20,
-              minHeight: 36,
+              backgroundColor: isReceivedByAdmin ? T.green : T.disabled,
+              borderRadius: 999,
+              minHeight: 38,
             }}
           />
         </View>
@@ -364,7 +366,7 @@ export default function Home({
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
       <View style={[st.gmapsPlaceHeader, { flex: 1, marginBottom: 0 }]}>
         <View style={st.gmapsPlacePinBadge}>
-          <Ionicons name="pin" size={18} color="#EA4335" />
+          <Ionicons name="location" size={20} color={T.red} />
         </View>
         <View style={{ flex: 1 }}>
           <Text style={st.gmapsPlaceTitle} numberOfLines={1}>
@@ -382,24 +384,24 @@ export default function Home({
         onPress={useGps}
         accessibilityRole="button"
         accessibilityLabel="Center on my GPS location"
-        style={[st.gmapsBackCircle, { backgroundColor: '#E8F0FE', marginLeft: 8 }]}
+        style={[st.gmapsBackCircle, { backgroundColor: T.navySoft, marginLeft: 8 }]}
       >
-        <Ionicons name="locate" size={20} color="#1A73E8" />
+        <Ionicons name="locate" size={20} color={T.navy} />
       </Pressable>
     </View>
   );
 
   return (
     <View style={{ flex: 1 }} pointerEvents="box-none">
-      {/* TOP GOOGLE MAPS FLOATING SEARCH BAR & FILTER CHIPS */}
+      {/* TOP FLOATING SEARCH BAR & ACTION CHIPS */}
       <FadeBar style={st.gmapsTopArea}>
         <View style={st.gmapsSearchPill}>
-          <Ionicons name="location-sharp" size={20} color="#EA4335" style={{ marginRight: 8 }} />
+          <Ionicons name="search" size={19} color={T.muted} style={{ marginRight: 9 }} />
 
           <TextInput
             style={st.gmapsSearchInput}
-            placeholder="Search here or tap map pin"
-            placeholderTextColor="#5F6368"
+            placeholder="Search barangay, road, or landmark"
+            placeholderTextColor={T.muted}
             value={query}
             onChangeText={setQuery}
             onFocus={() => setEditing(true)}
@@ -412,13 +414,9 @@ export default function Home({
 
           {query.length > 0 && editing && (
             <Pressable onPress={() => setQuery('')} hitSlop={8} style={{ paddingHorizontal: 6 }}>
-              <Ionicons name="close-circle" size={18} color="#80868B" />
+              <Ionicons name="close-circle" size={18} color={T.muted} />
             </Pressable>
           )}
-
-          <Pressable onPress={search} hitSlop={8} style={{ paddingHorizontal: 6 }}>
-            <Ionicons name="search" size={20} color="#3C4043" />
-          </Pressable>
 
           {/* Profile Avatar Circle */}
           <Pressable
@@ -438,19 +436,19 @@ export default function Home({
           contentContainerStyle={st.gmapsChipRow}
         >
           <Pressable onPress={onShelters} style={st.gmapsChip}>
-            <Ionicons name="home" size={15} color="#1A73E8" />
+            <Ionicons name="business" size={15} color={T.navy} />
             <Text style={st.gmapsChipText}>Evacuation Shelters</Text>
           </Pressable>
 
           <Pressable onPress={useGps} style={st.gmapsChip}>
-            <Ionicons name="navigate" size={15} color="#1A73E8" />
-            <Text style={st.gmapsChipText}>My Location</Text>
+            <Ionicons name="navigate" size={15} color={T.blue} />
+            <Text style={st.gmapsChipText}>Recenter GPS</Text>
           </Pressable>
 
           {mine && (
-            <Pressable onPress={onStatus} style={[st.gmapsChip, { borderColor: T.green }]}>
+            <Pressable onPress={onStatus} style={[st.gmapsChip, { borderColor: T.green, backgroundColor: T.greenSoft }]}>
               <Ionicons name="pulse" size={15} color={T.green} />
-              <Text style={[st.gmapsChipText, { color: T.green }]}>SOS Status</Text>
+              <Text style={[st.gmapsChipText, { color: T.green }]}>Live SOS Status</Text>
             </Pressable>
           )}
         </ScrollView>
@@ -459,7 +457,7 @@ export default function Home({
         {(results.length > 0 || !!msg || searching) && (
           <View style={st.gmapsDropdown}>
             {searching && (
-              <Text style={{ padding: 14, color: '#5F6368', fontSize: 14 }}>
+              <Text style={{ padding: 14, color: T.muted, fontSize: 14 }}>
                 Searching locations...
               </Text>
             )}
@@ -473,39 +471,39 @@ export default function Home({
                   { borderBottomWidth: i < results.length - 1 ? 1 : 0 },
                 ]}
               >
-                <Ionicons name="time-outline" size={18} color="#5F6368" style={{ marginRight: 10 }} />
-                <Text style={{ flex: 1, color: '#202124', fontSize: 14 }} numberOfLines={2}>
+                <Ionicons name="location-outline" size={18} color={T.muted} style={{ marginRight: 10 }} />
+                <Text style={{ flex: 1, color: T.text, fontSize: 14 }} numberOfLines={2}>
                   {shortName(p)}
                 </Text>
               </Pressable>
             ))}
 
             {!!msg && (
-              <Text style={{ padding: 14, color: '#5F6368', fontSize: 13 }}>{msg}</Text>
+              <Text style={{ padding: 14, color: T.muted, fontSize: 13 }}>{msg}</Text>
             )}
           </View>
         )}
 
         {denied && (
           <View style={st.gmapsWarnPill}>
-            <Ionicons name="warning" size={16} color="#B06000" style={{ marginRight: 6 }} />
-            <Text style={{ color: '#3C4043', fontSize: 12, flex: 1 }}>
+            <Ionicons name="warning" size={16} color={T.yellowText} style={{ marginRight: 7 }} />
+            <Text style={{ color: T.text, fontSize: 12, flex: 1, fontWeight: '500' }}>
               GPS is off. Tap anywhere on the map to drop your rescue pin.
             </Text>
           </View>
         )}
       </FadeBar>
 
-      {/* SWIPEABLE GOOGLE MAPS BOTTOM SHEET */}
+      {/* SWIPEABLE BOTTOM SHEET */}
       <BottomSheet
         header={sheetHeader}
-        expandedRatio={mine ? 0.50 : 0.36}
-        collapsedHeight={155}
+        expandedRatio={mine ? 0.52 : 0.37}
+        collapsedHeight={158}
         startExpanded
       >
         {({ isExpanded }) => (
           <>
-            {/* Primary Google Maps Action Pills: Request SOS + Shelters */}
+            {/* Primary Action Pills: Request SOS + Shelters */}
             <View style={st.gmapsActionRow}>
               <Pressable
                 onPress={onSos}
@@ -513,7 +511,7 @@ export default function Home({
                 accessibilityLabel="Request emergency rescue"
                 style={({ pressed }) => [st.gmapsSosPill, pressed && { opacity: 0.88 }]}
               >
-                <Ionicons name="alert-circle" size={20} color="#FFFFFF" />
+                <Ionicons name="alert-circle" size={21} color={T.white} />
                 <Text style={st.gmapsSosPillText}>Request SOS</Text>
               </Pressable>
 
@@ -523,7 +521,7 @@ export default function Home({
                 accessibilityLabel="Find an evacuation shelter"
                 style={({ pressed }) => [st.gmapsSecPill, pressed && { opacity: 0.85 }]}
               >
-                <Ionicons name="business" size={18} color="#1A73E8" />
+                <Ionicons name="business" size={18} color={T.navy} />
                 <Text style={st.gmapsSecPillText}>Shelters</Text>
               </Pressable>
             </View>
@@ -538,7 +536,7 @@ export default function Home({
               )}
 
               <View style={st.gmapsSafetyStrip}>
-                <Ionicons name="shield-checkmark" size={16} color="#137333" style={{ marginRight: 8 }} />
+                <Ionicons name="shield-checkmark" size={17} color={T.green} style={{ marginRight: 9 }} />
                 <Text style={st.gmapsSafetyText}>
                   Avoid moving floodwater. Drag the red pin on the map to your exact rooftop or street before sending SOS.
                 </Text>

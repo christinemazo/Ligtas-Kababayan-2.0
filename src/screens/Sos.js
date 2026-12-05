@@ -9,13 +9,30 @@ export default function Sos({ loc, onBack, onSend }) {
   const [level, setLevel] = useState(0);
 
   const sheetHeader = (
-    <View style={{ marginBottom: 6 }}>
-      <Text style={{ fontSize: 19, fontWeight: '800', color: '#202124' }}>
-        How high is the floodwater?
-      </Text>
-      <Text style={{ fontSize: 13, color: '#5F6368', marginTop: 2 }}>
-        Drag down to view map · Select water level below
-      </Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 19, fontWeight: '800', color: T.navy, letterSpacing: -0.3 }}>
+          How high is the floodwater?
+        </Text>
+        <Text style={{ fontSize: 12.5, color: T.muted, marginTop: 2 }}>
+          Select severity level below · Swipe down for full map
+        </Text>
+      </View>
+
+      <View
+        style={{
+          backgroundColor: T.redSoft,
+          borderWidth: 1,
+          borderColor: 'rgba(198, 40, 40, 0.18)',
+          paddingHorizontal: 10,
+          paddingVertical: 5,
+          borderRadius: 999,
+        }}
+      >
+        <Text style={{ color: T.red, fontSize: 11, fontWeight: '800', letterSpacing: 0.6 }}>
+          SOS DISPATCH
+        </Text>
+      </View>
     </View>
   );
 
@@ -31,13 +48,13 @@ export default function Sos({ loc, onBack, onSend }) {
             accessibilityRole="button"
             accessibilityLabel="Back to map"
           >
-            <Ionicons name="arrow-back" size={22} color="#202124" />
+            <Ionicons name="arrow-back" size={20} color={T.navy} />
           </Pressable>
-          <View style={{ flex: 1, marginLeft: 10 }}>
-            <Text style={{ fontSize: 16, fontWeight: '700', color: '#202124' }}>
+          <View style={{ flex: 1, marginLeft: 11 }}>
+            <Text style={{ fontSize: 15.5, fontWeight: '800', color: T.navy, letterSpacing: -0.2 }}>
               Request Emergency Rescue
             </Text>
-            <Text style={{ fontSize: 12, color: '#5F6368' }} numberOfLines={1}>
+            <Text style={{ fontSize: 12, color: T.muted, marginTop: 1 }} numberOfLines={1}>
               {loc?.label || (loc ? `${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}` : 'No pin selected')}
             </Text>
           </View>
@@ -45,13 +62,13 @@ export default function Sos({ loc, onBack, onSend }) {
       </FadeBar>
 
       {/* Swipeable Bottom Sheet for Floodwater Level */}
-      <BottomSheet header={sheetHeader} expandedRatio={0.72} collapsedHeight={145} startExpanded>
+      <BottomSheet header={sheetHeader} expandedRatio={0.74} collapsedHeight={148} startExpanded>
         {({ isExpanded }) => (
           <>
             <ScrollView
               scrollEnabled={isExpanded}
               showsVerticalScrollIndicator={false}
-              style={{ flex: 1, marginBottom: 10 }}
+              style={{ flex: 1, marginBottom: 12 }}
             >
               {LEVELS.map((item, index) => {
                 const selected = level === item.k;
@@ -65,7 +82,7 @@ export default function Sos({ loc, onBack, onSend }) {
                     style={({ pressed }) => [
                       st.gmapsLevelRow,
                       selected && st.gmapsLevelRowOn,
-                      { opacity: pressed ? 0.85 : 1 },
+                      { opacity: pressed ? 0.88 : 1 },
                     ]}
                   >
                     <View style={[st.levelNum, selected && st.levelNumOn]}>
@@ -73,18 +90,32 @@ export default function Sos({ loc, onBack, onSend }) {
                         style={{
                           color: selected ? T.white : T.navy,
                           fontSize: 15,
-                          fontWeight: '900',
+                          fontWeight: '800',
                         }}
                       >
                         {index + 1}
                       </Text>
                     </View>
 
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ color: '#202124', fontSize: 15, fontWeight: '700' }}>
+                    <View style={{ flex: 1, paddingRight: 8 }}>
+                      <Text
+                        style={{
+                          color: selected ? T.red : T.text,
+                          fontSize: 15,
+                          fontWeight: '800',
+                          letterSpacing: -0.1,
+                        }}
+                      >
                         {item.n}
                       </Text>
-                      <Text style={{ color: selected ? T.red : '#5F6368', fontSize: 12, marginTop: 2 }}>
+                      <Text
+                        style={{
+                          color: selected ? T.red : T.muted,
+                          fontSize: 12.5,
+                          marginTop: 2,
+                          lineHeight: 17,
+                        }}
+                      >
                         {item.d}
                       </Text>
                     </View>
@@ -104,14 +135,18 @@ export default function Sos({ loc, onBack, onSend }) {
               accessibilityLabel="Send emergency rescue request"
               style={({ pressed }) => [
                 st.gmapsSosPill,
-                { width: '100%', paddingVertical: 15, flex: 0 },
-                (!level || !loc) && { backgroundColor: '#DADCE0' },
-                pressed && { opacity: 0.88 },
+                { width: '100%', flex: 0 },
+                (!level || !loc) && {
+                  backgroundColor: T.disabled,
+                  shadowOpacity: 0,
+                  elevation: 0,
+                },
+                pressed && { opacity: 0.9 },
               ]}
             >
-              <Ionicons name="send" size={18} color="#FFFFFF" />
-              <Text style={[st.gmapsSosPillText, { fontSize: 16 }]}>
-                {!loc ? 'Select location on map first' : !level ? 'Choose water level above' : 'SEND SOS NOW'}
+              <Ionicons name="send" size={18} color={T.white} />
+              <Text style={[st.gmapsSosPillText, { fontSize: 15.5, letterSpacing: 0.6 }]}>
+                {!loc ? 'SELECT LOCATION ON MAP FIRST' : !level ? 'CHOOSE WATER LEVEL ABOVE' : 'SEND SOS NOW'}
               </Text>
             </Pressable>
           </>
