@@ -1,6 +1,6 @@
 import 'react-native-url-polyfill/auto';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, AppState, BackHandler, StyleSheet, Text, Vibration, View } from 'react-native';
+import { AppState, BackHandler, StyleSheet, Text, Vibration, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -9,10 +9,10 @@ import * as Crypto from 'expo-crypto';
 
 import { confirmRescued, getStatus, submitReport, updateDetails } from './src/api';
 import { enqueue, startAutoFlush, updateQueued } from './src/queue';
-import { failKind } from './src/constants';
+import { STRINGS, failKind } from './src/constants';
 import { sb } from './src/supabase';
 import { signOut as authSignOut } from './src/auth';
-import { Note, s } from './src/ui';
+import { ExecutiveModal, LanguageProvider, Note, ThemeProvider, s } from './src/ui';
 import MapPicker from './src/MapPicker';
 import Home from './src/screens/Home';
 import Sos from './src/screens/Sos';
@@ -27,14 +27,17 @@ const isOpen = (m) =>
 const saveMine = (m) => AsyncStorage.setItem('lk_active', JSON.stringify(m)).catch(() => {});
 
 export default function App() {
-  const [scr, setScr] = useState('home'); // home | sos | sent | shelters
+  const [dark, setDark] = useState(false);
+  const [lang, setLangState] = useState('en');
+  const [ackModalOpen, setAckModalOpen] = useState(false);
+  const [scr, setScr] = useState('home');
   const [loc, setLoc] = useState(null);
   const [pinnedManual, setPinnedManual] = useState(false);
   const [mine, setMine] = useState(null);
   const [offline, setOffline] = useState(false);
   const [msg, setMsg] = useState('');
   const mineRef = useRef(null);
-  const notifiedAckRef = useRef(null); // tracks clientId we already alerted for 'ack'
+  const notifiedAckRef = useRef(null);
   const toastTimer = useRef(null);
   const sendingRef = useRef(false);
   const [ready, setReady] = useState(false);
@@ -42,25 +45,47 @@ export default function App() {
   const [user, setUser] = useState(null);
   const userId = user?.id ?? null;
 
+  useEffect(() => {
+    AsyncStorage.multiGet(['lk_theme', 'lk_lang'])
+      .then((entries) => {
+        const map = Object.fromEntries(entries);
+        if (map.lk_theme === 'dark') setDark(true);
+        if (map.lk_lang && STRINGS[map.lk_lang]) setLangState(map.lk_lang);
+      })
+      .catch(() => {});
+  }, []);
+
+  const toggleDark = useCallback(() => {
+    setDark((prev) => {
+      const next = !prev;
+      AsyncStorage.setItem('lk_theme', next ? 'dark' : 'light').catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const setLang = useCallback((nextLang) => {
+    if (!STRINGS[nextLang]) return;
+    setLangState(nextLang);
+    AsyncStorage.setItem('lk_lang', nextLang).catch(() => {});
+  }, []);
+
+  const t = STRINGS[lang] || STRINGS.en;
+
   const toast = useCallback((text) => {
     setMsg(text);
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setMsg(''), 4000);
   }, []);
 
-  // Fires once when an active SOS transitions to 'ack' (Acknowledged)
   const notifyRescuerOnTheWay = useCallback(
     (clientId) => {
       if (!clientId || notifiedAckRef.current === clientId) return;
       notifiedAckRef.current = clientId;
       Vibration.vibrate([0, 300, 150, 300]);
-      toast('SOS Acknowledged! A rescuer is now on the way.');
-      Alert.alert(
-        'SOS Acknowledged',
-        'Rescue responders have received your SOS and are now on the way to your location. Stay safe and keep your phone nearby.'
-      );
+      toast(t.rescuerBannerTitle);
+      setAckModalOpen(true);
     },
-    [toast]
+    [toast, t.rescuerBannerTitle]
   );
 
   const patchMine = useCallback((clientId, patch) => {
@@ -292,7 +317,6 @@ export default function App() {
 
   useEffect(() => NetInfo.addEventListener((state) => setOffline(state.isConnected === false)), []);
 
-  // Poll SOS status across all screens whenever an SOS is active
   useEffect(() => {
     if (!user || !mine?.id || mine?.status === 'done') return;
     const id = mine.clientId;
@@ -335,80 +359,93 @@ export default function App() {
 
   if (!authReady) return null;
 
-  if (!user) {
-    return (
-      <SafeAreaProvider>
-        <SafeAreaView style={s.root}>
-          <StatusBar style="dark" />
-          <Account
-            initialMode="welcome"
-            onDone={() => setScr('home')}
-          />
-          {msg ? (
-            <View style={s.toast}>
-              <Text style={s.toastText}>{msg}</Text>
-            </View>
-          ) : null}
-        </SafeAreaView>
-      </SafeAreaProvider>
-    );
-  }
-
   return (
-    <SafeAreaProvider>
-      <SafeAreaView style={[s.root, { backgroundColor: 'transparent' }]}>
-        <StatusBar style="dark" />
-        {/* Interactive full-screen Google Maps base layer */}
-        <View style={StyleSheet.absoluteFill}>
-          <MapPicker loc={loc} onPick={handleMapPick} />
-        </View>
+    <ThemeProvider dark={dark} toggleDark={toggleDark}>
+      <LanguageProvider lang={lang} setLang={setLang}>
+        <SafeAreaProvider>
+          {!user ? (
+            <SafeAreaView style={[s.root, { backgroundColor: '#102A43' }]}>
+              <StatusBar style="light" />
+              <Account initialMode="welcome" onDone={() => setScr('home')} />
+              {msg ? (
+                <View style={s.toast}>
+                  <Text style={s.toastText}>{msg}</Text>
+                </View>
+              ) : null}
+            </SafeAreaView>
+          ) : (
+            <SafeAreaView style={[s.root, { backgroundColor: 'transparent' }]}>
+              <StatusBar style={dark ? 'light' : 'dark'} />
+              <View style={StyleSheet.absoluteFill}>
+                <MapPicker loc={loc} onPick={handleMapPick} />
+              </View>
 
-        {offline && (
-          <View style={[s.bannerWrap, { backgroundColor: 'transparent', zIndex: 20 }]}>
-            <Note>No internet. You can still send SOS. It is saved on your phone and sent when signal returns.</Note>
-          </View>
-        )}
+              {offline && (
+                <View style={[s.bannerWrap, { backgroundColor: 'transparent', zIndex: 20 }]}>
+                  <Note>No internet. You can still send SOS. It is saved on your phone and sent when signal returns.</Note>
+                </View>
+              )}
 
-        {scr === 'home' && user && (
-          <Home
-            mine={mine?.userId === user.id ? mine : null}
-            user={user}
-            onSignOut={handleSignOut}
-            loc={loc}
-            setLoc={setLoc}
-            pinnedManual={pinnedManual}
-            setPinnedManual={setPinnedManual}
-            onSos={openSos}
-            onShelters={openShelters}
-            onStatus={openStatus}
-            onRescued={handleRescued}
-          />
-        )}
-        {scr === 'sos' && user && (
-          <Sos
-            loc={loc}
-            onBack={() => setScr('home')}
-            onSend={sendSOS}
-          />
-        )}
-        {scr === 'sent' && user && mine && (
-          <Sent
-            key={mine.clientId}
-            mine={mine}
-            onSave={saveDetails}
-            onRescued={handleRescued}
-            onTryAgain={() => setScr('sos')}
-            onHome={() => setScr('home')}
-          />
-        )}
-        {scr === 'shelters' && user && <Shelters onBack={() => setScr('home')} />}
+              {scr === 'home' && (
+                <Home
+                  mine={mine?.userId === user.id ? mine : null}
+                  user={user}
+                  onSignOut={handleSignOut}
+                  loc={loc}
+                  setLoc={setLoc}
+                  pinnedManual={pinnedManual}
+                  setPinnedManual={setPinnedManual}
+                  onSos={openSos}
+                  onShelters={openShelters}
+                  onStatus={openStatus}
+                  onRescued={handleRescued}
+                />
+              )}
+              {scr === 'sos' && (
+                <Sos
+                  loc={loc}
+                  onBack={() => setScr('home')}
+                  onSend={sendSOS}
+                />
+              )}
+              {scr === 'sent' && mine && (
+                <Sent
+                  key={mine.clientId}
+                  mine={mine}
+                  onSave={saveDetails}
+                  onRescued={handleRescued}
+                  onTryAgain={() => setScr('sos')}
+                  onHome={() => setScr('home')}
+                />
+              )}
+              {scr === 'shelters' && <Shelters onBack={() => setScr('home')} />}
 
-        {msg ? (
-          <View style={s.toast}>
-            <Text style={s.toastText}>{msg}</Text>
-          </View>
-        ) : null}
-      </SafeAreaView>
-    </SafeAreaProvider>
+              <ExecutiveModal
+                visible={ackModalOpen}
+                onClose={() => setAckModalOpen(false)}
+                icon="navigate"
+                tone="ok"
+                badge="DISPATCH CONFIRMED"
+                title={t.rescuerOnTheWay}
+                subtitle={t.rescuerBannerBody}
+                actions={[
+                  {
+                    label: 'OK',
+                    kind: 'ok',
+                    onPress: () => setAckModalOpen(false),
+                  },
+                ]}
+              />
+
+              {msg ? (
+                <View style={s.toast}>
+                  <Text style={s.toastText}>{msg}</Text>
+                </View>
+              ) : null}
+            </SafeAreaView>
+          )}
+        </SafeAreaProvider>
+      </LanguageProvider>
+    </ThemeProvider>
   );
 }

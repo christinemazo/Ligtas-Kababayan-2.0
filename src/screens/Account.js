@@ -1,13 +1,23 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 
 import { sendResetCode, setNewPassword, signIn, signUp, verifyResetCode } from '../auth';
+import { LANGUAGES } from '../constants';
+import { useLang } from '../ui';
 import { T, st } from './Styles';
 
 const APP_LOGO = require('../../assets/AppIcon2.png');
+const COOLDOWN_MS = 2 * 60 * 1000;
+const COOLDOWN_KEY = 'lk_auth_cooldown_until';
 
-// Clean interactive input row with left icon, focus highlight, and optional right element.
+const fmtCountdown = (sec) => {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+};
+
 function IconInput({
   icon,
   value,
@@ -51,7 +61,6 @@ function IconInput({
   );
 }
 
-// Password input with focus highlight and eye visibility toggle.
 function PasswordField({ value, onChangeText, placeholder, label, onSubmitEditing }) {
   const [show, setShow] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -115,7 +124,8 @@ const HERO_CONTENT = {
 };
 
 export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
-  const [mode, setMode] = useState(initialMode); // 'welcome' | 'in' | 'up' | 'forgot' | 'reset'
+  const { lang, setLang, t } = useLang();
+  const [mode, setMode] = useState(initialMode);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -125,11 +135,51 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [secondsLeft, setSecondsLeft] = useState(0);
 
   const creating = mode === 'up';
   const validEmail = (m) => /^\S+@\S+\.\S+$/.test(m);
 
-  // Simple 0-3 password strength score for Sign Up feedback
+  useEffect(() => {
+    AsyncStorage.getItem(COOLDOWN_KEY)
+      .then((raw) => {
+        const until = Number(raw || 0);
+        if (until > Date.now()) {
+          setCooldownUntil(until);
+          setSecondsLeft(Math.ceil((until - Date.now()) / 1000));
+        } else if (raw) {
+          AsyncStorage.removeItem(COOLDOWN_KEY).catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (cooldownUntil <= Date.now()) {
+      setSecondsLeft(0);
+      return;
+    }
+    const update = () => {
+      const rem = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+      setSecondsLeft(rem);
+      if (rem === 0) {
+        setCooldownUntil(0);
+        AsyncStorage.removeItem(COOLDOWN_KEY).catch(() => {});
+      }
+    };
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [cooldownUntil]);
+
+  const startCooldown = () => {
+    const until = Date.now() + COOLDOWN_MS;
+    setCooldownUntil(until);
+    setSecondsLeft(Math.ceil(COOLDOWN_MS / 1000));
+    AsyncStorage.setItem(COOLDOWN_KEY, String(until)).catch(() => {});
+  };
+
   const passScore =
     password.length === 0
       ? 0
@@ -150,6 +200,10 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
   };
 
   const submit = async () => {
+    if (secondsLeft > 0) {
+      return setError(`Please wait ${fmtCountdown(secondsLeft)} before trying again.`);
+    }
+
     const mail = email.trim();
     if (creating && !name.trim()) return setError('Enter your full name.');
     if (!validEmail(mail)) return setError('Enter a valid email address.');
@@ -162,10 +216,12 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
       if (creating) await signUp(mail, password, name.trim());
       else await signIn(mail, password);
       setBusy(false);
+      AsyncStorage.removeItem(COOLDOWN_KEY).catch(() => {});
       onDone();
     } catch (e) {
       setBusy(false);
-      setError(e.message);
+      startCooldown();
+      setError(`${e.message} Please wait 2 minutes before trying again.`);
     }
   };
 
@@ -205,11 +261,9 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
     }
   };
 
-  // ----- FULL-BLEED WELCOME SCREEN -----
   if (mode === 'welcome') {
     return (
       <View style={st.authWelcomeRoot}>
-        {/* Decorative architectural rings */}
         <View style={st.authDecoRingLarge} pointerEvents="none" />
         <View style={st.authDecoRingSmall} pointerEvents="none" />
 
@@ -222,22 +276,59 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
           <Text style={st.authBrandName}>LIGTAS KABABAYAN</Text>
           <View style={st.authStatusPill}>
             <View style={st.authStatusDot} />
-            <Text style={st.authStatusPillText}>FLOOD RESCUE & SHELTER RESPONSE</Text>
+            <Text style={st.authStatusPillText}>{t.appTagline}</Text>
           </View>
         </View>
 
         <View style={st.authWelcomeCenter}>
-          <Text style={st.authWelcomeTitle}>Stay Ready. Stay Safe.</Text>
-          <Text style={st.authWelcomeSub}>
-            Sign in once to send GPS flood rescue requests, track response status, and locate open evacuation shelters.
-          </Text>
+          <Text style={st.authWelcomeTitle}>{t.welcomeTitle}</Text>
+          <Text style={st.authWelcomeSub}>{t.welcomeSub}</Text>
+
+          {/* 4-Language Selector */}
+          <View
+            style={{
+              flexDirection: 'row',
+              backgroundColor: 'rgba(255, 255, 255, 0.08)',
+              borderRadius: 999,
+              padding: 4,
+              marginBottom: 22,
+              borderWidth: 1,
+              borderColor: 'rgba(255, 255, 255, 0.14)',
+            }}
+          >
+            {LANGUAGES.map((item) => {
+              const active = lang === item.code;
+              return (
+                <Pressable
+                  key={item.code}
+                  onPress={() => setLang(item.code)}
+                  style={{
+                    paddingVertical: 7,
+                    paddingHorizontal: 13,
+                    borderRadius: 999,
+                    backgroundColor: active ? T.white : 'transparent',
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '800',
+                      color: active ? T.navy : T.headerText,
+                    }}
+                  >
+                    {item.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
 
           <Pressable
             onPress={() => goMode('in')}
             accessibilityRole="button"
             style={({ pressed }) => [st.authPillSolidWhite, pressed && { opacity: 0.9 }]}
           >
-            <Text style={st.authPillSolidWhiteText}>SIGN IN</Text>
+            <Text style={st.authPillSolidWhiteText}>{t.signIn}</Text>
             <Ionicons name="arrow-forward" size={18} color={T.navy} />
           </Pressable>
 
@@ -246,27 +337,26 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
             accessibilityRole="button"
             style={({ pressed }) => [st.authPillOutline, pressed && { opacity: 0.8 }]}
           >
-            <Text style={st.authPillOutlineText}>CREATE AN ACCOUNT</Text>
+            <Text style={st.authPillOutlineText}>{t.createAccount}</Text>
           </Pressable>
         </View>
 
         <View style={st.authWelcomeFoot}>
           <Ionicons name="lock-closed" size={13} color={T.headerText} style={{ opacity: 0.7 }} />
-          <Text style={st.authWelcomeFootText}>Verified Citizen Emergency Portal</Text>
+          <Text style={st.authWelcomeFootText}>{t.verifiedPortal}</Text>
         </View>
       </View>
     );
   }
 
-  // ----- SPLIT HEADER + ROUNDED WHITE SHEET -----
   const hero = HERO_CONTENT[mode] || HERO_CONTENT.in;
+  const locked = busy || secondsLeft > 0;
 
   return (
     <KeyboardAvoidingView
       style={st.authSplitRoot}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      {/* Top Navy Header */}
       <View style={st.authTopHero}>
         <View style={st.authHeroRing} pointerEvents="none" />
 
@@ -293,43 +383,40 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
         </Text>
       </View>
 
-      {/* Rounded White Bottom Sheet */}
       <View style={st.authSheet}>
         <ScrollView
           contentContainerStyle={st.authSheetScroll}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Segmented Tab Switcher for Sign In / Sign Up */}
           {(mode === 'in' || mode === 'up') && (
             <View style={st.authTabBar}>
               <Pressable
                 onPress={() => goMode('in')}
                 style={[st.authTabItem, mode === 'in' && st.authTabItemOn]}
               >
-                <Text style={[st.authTabText, mode === 'in' && st.authTabTextOn]}>Sign In</Text>
+                <Text style={[st.authTabText, mode === 'in' && st.authTabTextOn]}>{t.signInTitle}</Text>
               </Pressable>
               <Pressable
                 onPress={() => goMode('up')}
                 style={[st.authTabItem, mode === 'up' && st.authTabItemOn]}
               >
-                <Text style={[st.authTabText, mode === 'up' && st.authTabTextOn]}>Create Account</Text>
+                <Text style={[st.authTabText, mode === 'up' && st.authTabTextOn]}>{t.createAccountTitle}</Text>
               </Pressable>
             </View>
           )}
 
-          {/* ----- sign in / create account ----- */}
           {(mode === 'in' || mode === 'up') && (
             <>
               {creating && (
                 <View style={st.authFieldGroup}>
-                  <Text style={st.authFieldLabel}>Full Name</Text>
+                  <Text style={st.authFieldLabel}>{t.fullName}</Text>
                   <IconInput
                     icon="person-outline"
                     value={name}
                     onChangeText={setName}
                     placeholder="Juan Dela Cruz"
-                    label="Full name"
+                    label={t.fullName}
                     autoCapitalize="words"
                     right={
                       name.trim().length > 1 ? (
@@ -341,13 +428,13 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
               )}
 
               <View style={st.authFieldGroup}>
-                <Text style={st.authFieldLabel}>Email Address</Text>
+                <Text style={st.authFieldLabel}>{t.emailAddress}</Text>
                 <IconInput
                   icon="mail-outline"
                   value={email}
                   onChangeText={setEmail}
                   placeholder="citizen@email.com"
-                  label="Email"
+                  label={t.emailAddress}
                   keyboardType="email-address"
                   right={
                     validEmail(email.trim()) ? (
@@ -359,10 +446,10 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
 
               <View style={st.authFieldGroup}>
                 <View style={st.authLabelRow}>
-                  <Text style={st.authFieldLabel}>Password</Text>
+                  <Text style={st.authFieldLabel}>{t.password}</Text>
                   {!creating && (
                     <Pressable onPress={() => goMode('forgot')} hitSlop={8} accessibilityRole="button">
-                      <Text style={st.forgotLinkText}>Forgot password?</Text>
+                      <Text style={st.forgotLinkText}>{t.forgotPassword}</Text>
                     </Pressable>
                   )}
                 </View>
@@ -370,11 +457,10 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
                   value={password}
                   onChangeText={setPassword}
                   placeholder="At least 6 characters"
-                  label="Password"
+                  label={t.password}
                   onSubmitEditing={creating ? undefined : submit}
                 />
 
-                {/* Live password strength indicator on Sign Up */}
                 {creating && password.length > 0 && (
                   <View style={st.authStrengthWrap}>
                     <View style={st.authStrengthBars}>
@@ -400,12 +486,12 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
 
               {creating && (
                 <View style={st.authFieldGroup}>
-                  <Text style={st.authFieldLabel}>Confirm Password</Text>
+                  <Text style={st.authFieldLabel}>{t.confirmPassword}</Text>
                   <PasswordField
                     value={confirmPass}
                     onChangeText={setConfirmPass}
                     placeholder="Re-enter your password"
-                    label="Confirm Password"
+                    label={t.confirmPassword}
                     onSubmitEditing={submit}
                   />
                 </View>
@@ -420,18 +506,24 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
 
               <Pressable
                 onPress={submit}
-                disabled={busy}
+                disabled={locked}
                 accessibilityRole="button"
                 style={({ pressed }) => [
                   st.authPrimaryPill,
-                  busy && { opacity: 0.55 },
-                  pressed && { opacity: 0.9 },
+                  locked && { opacity: 0.55 },
+                  pressed && !locked && { opacity: 0.9 },
                 ]}
               >
                 <Text style={st.authPrimaryPillText}>
-                  {busy ? 'PLEASE WAIT...' : creating ? 'CREATE ACCOUNT' : 'SIGN IN'}
+                  {busy
+                    ? t.pleaseWait
+                    : secondsLeft > 0
+                      ? `${t.tryAgainIn} ${fmtCountdown(secondsLeft)}`
+                      : creating
+                        ? t.createAccount
+                        : t.signIn}
                 </Text>
-                {!busy && (
+                {!locked && (
                   <View style={st.authPillArrowCircle}>
                     <Ionicons name="arrow-forward" size={16} color={T.navy} />
                   </View>
@@ -443,13 +535,12 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
                   {creating ? 'Already have an account? ' : "Don't have an account? "}
                 </Text>
                 <Pressable onPress={() => goMode(creating ? 'in' : 'up')} hitSlop={8}>
-                  <Text style={st.authBottomAction}>{creating ? 'Sign In' : 'Sign Up'}</Text>
+                  <Text style={st.authBottomAction}>{creating ? t.signInTitle : t.createAccountTitle}</Text>
                 </Pressable>
               </View>
             </>
           )}
 
-          {/* ----- forgot password: ask for the email ----- */}
           {mode === 'forgot' && (
             <>
               <Text style={st.small}>
@@ -457,13 +548,13 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
               </Text>
 
               <View style={[st.authFieldGroup, { marginTop: 20 }]}>
-                <Text style={st.authFieldLabel}>Email Address</Text>
+                <Text style={st.authFieldLabel}>{t.emailAddress}</Text>
                 <IconInput
                   icon="mail-outline"
                   value={email}
                   onChangeText={setEmail}
                   placeholder="citizen@email.com"
-                  label="Email"
+                  label={t.emailAddress}
                   keyboardType="email-address"
                   onSubmitEditing={sendCode}
                 />
@@ -486,19 +577,18 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
                   pressed && { opacity: 0.9 },
                 ]}
               >
-                <Text style={st.authPrimaryPillText}>{busy ? 'PLEASE WAIT...' : 'SEND RESET CODE'}</Text>
+                <Text style={st.authPrimaryPillText}>{busy ? t.pleaseWait : 'SEND RESET CODE'}</Text>
               </Pressable>
 
               <View style={st.authBottomSwitch}>
                 <Text style={st.authBottomMuted}>Remembered your password? </Text>
                 <Pressable onPress={() => goMode('in')} hitSlop={8}>
-                  <Text style={st.authBottomAction}>Sign In</Text>
+                  <Text style={st.authBottomAction}>{t.signInTitle}</Text>
                 </Pressable>
               </View>
             </>
           )}
 
-          {/* ----- forgot password: code + new password ----- */}
           {mode === 'reset' && (
             <>
               {!!info && (
@@ -550,7 +640,7 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
                 ]}
               >
                 <Text style={st.authPrimaryPillText}>
-                  {busy ? 'PLEASE WAIT...' : 'SAVE NEW PASSWORD'}
+                  {busy ? t.pleaseWait : 'SAVE NEW PASSWORD'}
                 </Text>
               </Pressable>
 

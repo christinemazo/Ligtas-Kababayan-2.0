@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -11,11 +10,15 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { BottomSheet, Btn, Chip, FadeBar, Note, s } from '../ui';
-import { STATUS, STEPS, VULS, smsText } from '../constants';
+import { BottomSheet, Btn, Chip, ExecutiveModal, FadeBar, Note, s, useLang, useTheme } from '../ui';
+import { STATUS, STEPS_BY_LANG, VULS, smsText } from '../constants';
 import { T, st } from './Styles';
 
 export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
+  const { dark, c } = useTheme();
+  const { lang, t } = useLang();
+  const steps = STEPS_BY_LANG[lang] || STEPS_BY_LANG.en;
+
   const [head, setHead] = useState(mine.head || '');
   const [vul, setVul] = useState(mine.vul || []);
   const [name, setName] = useState(mine.name || '');
@@ -23,6 +26,7 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
   const [desc, setDesc] = useState(mine.desc || '');
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [rescueModalOpen, setRescueModalOpen] = useState(false);
 
   const toggleVul = (v) =>
     setVul((cur) =>
@@ -44,27 +48,14 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
   const isReceivedByAdmin = sent && !mine.sending && !mine.error && reached >= 1;
   const sms = smsText(mine);
 
-  const confirmRescuePress = () => {
-    if (!isReceivedByAdmin) return;
-
-    Alert.alert(
-      'Confirm Rescue',
-      'Are you sure you have been rescued and are now safe? This will close your active SOS request.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Yes, I am safe',
-          onPress: async () => {
-            setConfirming(true);
-            try {
-              await onRescued?.();
-            } finally {
-              setConfirming(false);
-            }
-          },
-        },
-      ]
-    );
+  const runConfirmRescue = async () => {
+    setRescueModalOpen(false);
+    setConfirming(true);
+    try {
+      await onRescued?.();
+    } finally {
+      setConfirming(false);
+    }
   };
 
   const openSms = () => {
@@ -77,8 +68,8 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
     ? 'SOS Not Sent'
     : sent
       ? isReceivedByAdmin
-        ? 'Rescuer On The Way'
-        : 'SOS Request Submitted'
+        ? t.rescuerOnTheWay
+        : t.sosSubmitted
       : mine.sending
         ? 'Sending Your Request...'
         : 'Saved Offline on Device';
@@ -90,21 +81,21 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
           style={{
             fontSize: 18.5,
             fontWeight: '800',
-            color: mine.error ? T.red : isReceivedByAdmin ? T.green : T.navy,
+            color: mine.error ? c.sos : isReceivedByAdmin ? c.ok : c.tx,
             letterSpacing: -0.3,
           }}
         >
           {statusTitle}
         </Text>
-        <Text style={{ fontSize: 12, color: T.muted, marginTop: 2 }}>
-          {sent ? `Reference ID: ${mine.id} · Drag down for map` : 'Drag down to view map'}
+        <Text style={{ fontSize: 12, color: c.mut, marginTop: 2 }}>
+          {sent ? `Reference ID: ${mine.id} · ${t.swipeDownMap}` : t.swipeDownMap}
         </Text>
       </View>
 
       {sent && !mine.error && (
         <View
           style={{
-            backgroundColor: isReceivedByAdmin ? T.greenSoft : T.blueSoft,
+            backgroundColor: isReceivedByAdmin ? c.okSoft : c.priSoft,
             paddingHorizontal: 10,
             paddingVertical: 5,
             borderRadius: 999,
@@ -112,7 +103,7 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
         >
           <Text
             style={{
-              color: isReceivedByAdmin ? T.green : T.blue,
+              color: isReceivedByAdmin ? c.ok : c.pri,
               fontSize: 11,
               fontWeight: '800',
               letterSpacing: 0.5,
@@ -131,39 +122,45 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       pointerEvents="box-none"
     >
-      {/* Top Floating Back Pill */}
       <FadeBar style={st.gmapsTopArea}>
-        <View style={st.gmapsNavPill}>
+        <View
+          style={[
+            st.gmapsNavPill,
+            {
+              backgroundColor: dark ? 'rgba(17, 26, 46, 0.96)' : 'rgba(255, 255, 255, 0.98)',
+              borderColor: c.bd,
+            },
+          ]}
+        >
           <Pressable
             onPress={onHome}
             hitSlop={10}
-            style={st.gmapsBackCircle}
+            style={[st.gmapsBackCircle, { backgroundColor: c.surface }]}
             accessibilityRole="button"
             accessibilityLabel="Back to map"
           >
-            <Ionicons name="arrow-back" size={20} color={T.navy} />
+            <Ionicons name="arrow-back" size={20} color={c.tx} />
           </Pressable>
           <View style={{ flex: 1, marginLeft: 11 }}>
-            <Text style={{ fontSize: 15.5, fontWeight: '800', color: T.navy, letterSpacing: -0.2 }}>
-              Active Rescue Status
+            <Text style={{ fontSize: 15.5, fontWeight: '800', color: c.tx, letterSpacing: -0.2 }}>
+              {t.activeRescueStatus}
             </Text>
-            <Text style={{ fontSize: 12, color: T.muted, marginTop: 1 }}>
-              Tap arrow to return to main map controls
+            <Text style={{ fontSize: 12, color: c.mut, marginTop: 1 }}>
+              {t.tapArrowReturn}
             </Text>
           </View>
         </View>
       </FadeBar>
 
-      {/* Swipeable Bottom Sheet for SOS Status & Rescued Confirmation */}
       <BottomSheet header={sheetHeader} expandedRatio={0.80} collapsedHeight={138} startExpanded>
         {({ isExpanded }) =>
           mine.error ? (
             <ScrollView scrollEnabled={isExpanded} showsVerticalScrollIndicator={false}>
-              <View style={[st.statusBox, { backgroundColor: T.redSoft, borderWidth: 1, borderColor: 'rgba(198, 40, 40, 0.2)' }]}>
-                <Text style={{ color: T.red, fontSize: 19, fontWeight: '800' }}>
+              <View style={[st.statusBox, { backgroundColor: c.sosSoft, borderWidth: 1, borderColor: c.sosRing }]}>
+                <Text style={{ color: c.sos, fontSize: 19, fontWeight: '800' }}>
                   SOS NOT SENT
                 </Text>
-                <Text style={[st.body, { marginTop: 8 }]}>
+                <Text style={[st.body, { color: c.tx, marginTop: 8 }]}>
                   {mine.error === 'outside'
                     ? 'Your location is outside the barangays covered by this system.'
                     : mine.error === 'ongoing'
@@ -172,7 +169,7 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                 </Text>
               </View>
 
-              <Text style={[st.body, { lineHeight: 22, marginBottom: 14 }]}>
+              <Text style={[st.body, { color: c.tx, lineHeight: 22, marginBottom: 14 }]}>
                 If you are in immediate danger, call 911 or your local emergency
                 hotline immediately.
               </Text>
@@ -187,16 +184,15 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={{ paddingBottom: 30 }}
             >
-              {/* Rescuer On The Way Banner when Acknowledged */}
               {isReceivedByAdmin && (
                 <View
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
                     gap: 11,
-                    backgroundColor: T.greenSoft,
+                    backgroundColor: c.okSoft,
                     borderWidth: 1.2,
-                    borderColor: T.green,
+                    borderColor: c.ok,
                     borderRadius: 16,
                     padding: 14,
                     marginBottom: 14,
@@ -207,7 +203,7 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                       width: 38,
                       height: 38,
                       borderRadius: 19,
-                      backgroundColor: T.green,
+                      backgroundColor: c.ok,
                       alignItems: 'center',
                       justifyContent: 'center',
                     }}
@@ -215,17 +211,16 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                     <Ionicons name="navigate" size={19} color={T.white} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: T.green, fontSize: 14.5, fontWeight: '800' }}>
-                      Rescuer is on the way!
+                    <Text style={{ color: c.ok, fontSize: 14.5, fontWeight: '800' }}>
+                      {t.rescuerBannerTitle}
                     </Text>
-                    <Text style={{ color: T.text, fontSize: 12.5, lineHeight: 18, marginTop: 2 }}>
-                      Dispatchers have acknowledged your SOS. Stay visible and keep your phone nearby.
+                    <Text style={{ color: c.tx, fontSize: 12.5, lineHeight: 18, marginTop: 2 }}>
+                      {t.rescuerBannerBody}
                     </Text>
                   </View>
                 </View>
               )}
 
-              {/* Citizen Rescue Confirmation Button (enabled only once received in admin) */}
               {mine.status !== 'done' && (
                 <View style={{ marginBottom: 14 }}>
                   <Btn
@@ -233,41 +228,40 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                       confirming
                         ? 'Confirming rescue...'
                         : isReceivedByAdmin
-                          ? 'I Have Been Rescued'
-                          : 'Waiting for Admin to Receive SOS'
+                          ? t.iHaveBeenRescued
+                          : t.waitingAdminReceive
                     }
-                    onPress={confirmRescuePress}
+                    onPress={() => isReceivedByAdmin && setRescueModalOpen(true)}
                     disabled={confirming || !isReceivedByAdmin}
                     style={{
-                      backgroundColor: isReceivedByAdmin ? T.green : T.disabled,
+                      backgroundColor: isReceivedByAdmin ? c.ok : dark ? '#334155' : T.disabled,
                       borderRadius: 999,
                       minHeight: 48,
                     }}
                   />
                   {!isReceivedByAdmin && (
-                    <Text style={{ fontSize: 12, color: T.muted, textAlign: 'center', marginTop: 6 }}>
-                      You can confirm rescue once dispatchers mark your SOS as received.
+                    <Text style={{ fontSize: 12, color: c.mut, textAlign: 'center', marginTop: 6 }}>
+                      {t.confirmRescueHint}
                     </Text>
                   )}
                 </View>
               )}
 
-              {/* Progress Steps */}
               <View
                 style={{
-                  backgroundColor: T.background,
+                  backgroundColor: c.surface,
                   borderRadius: 18,
                   padding: 16,
                   borderWidth: 1,
-                  borderColor: T.border,
+                  borderColor: c.bd,
                   marginBottom: 14,
                 }}
               >
-                <Text style={[st.h3, { fontSize: 15.5, marginBottom: 14 }]}>
-                  Response Progress
+                <Text style={[st.h3, { color: c.tx, fontSize: 15.5, marginBottom: 14 }]}>
+                  {t.responseProgress}
                 </Text>
 
-                {STEPS.map((step, index) => {
+                {steps.map((step, index) => {
                   const done = sent && index <= reached;
                   const current = sent && index === reached;
 
@@ -276,12 +270,18 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                       key={step}
                       style={[
                         st.step,
-                        { marginBottom: index === STEPS.length - 1 ? 0 : 12 },
+                        { marginBottom: index === steps.length - 1 ? 0 : 12 },
                       ]}
                     >
-                      <View style={[st.stepDot, done && st.stepDotDone]}>
+                      <View
+                        style={[
+                          st.stepDot,
+                          { backgroundColor: dark ? '#23324D' : T.track },
+                          done && { backgroundColor: c.ok },
+                        ]}
+                      >
                         <Text
-                          style={{ color: done ? T.white : T.muted, fontWeight: '800', fontSize: 13 }}
+                          style={{ color: done ? T.white : c.mut, fontWeight: '800', fontSize: 13 }}
                         >
                           {done ? '✓' : index + 1}
                         </Text>
@@ -290,7 +290,7 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                         style={[
                           st.stepText,
                           {
-                            color: current ? T.green : done ? T.navy : T.muted,
+                            color: current ? c.ok : done ? c.tx : c.mut,
                             fontWeight: current ? '800' : '700',
                           },
                         ]}
@@ -306,8 +306,8 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                     <Note>
                       Waiting for a connection. The app will send your request when internet access returns.
                     </Note>
-                    <View style={[st.smsBox, { marginTop: 10 }]}>
-                      <Text selectable style={{ color: T.navy, lineHeight: 21 }}>
+                    <View style={[st.smsBox, { backgroundColor: c.priSoft, marginTop: 10 }]}>
+                      <Text selectable style={{ color: c.tx, lineHeight: 21 }}>
                         {sms}
                       </Text>
                     </View>
@@ -316,33 +316,32 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                 )}
               </View>
 
-              {/* Emergency Details Form */}
               <View
                 style={{
-                  backgroundColor: T.background,
+                  backgroundColor: c.surface,
                   borderRadius: 18,
                   padding: 16,
                   borderWidth: 1,
-                  borderColor: T.border,
+                  borderColor: c.bd,
                 }}
               >
-                <Text style={[st.h2, { fontSize: 17 }]}>Emergency Details (Optional)</Text>
-                <Text style={[st.small, { marginTop: 4, marginBottom: 14 }]}>
-                  Add details to help responders locate and assist you faster.
+                <Text style={[st.h2, { color: c.tx, fontSize: 17 }]}>{t.emergencyDetailsOpt}</Text>
+                <Text style={[st.small, { color: c.mut, marginTop: 4, marginBottom: 14 }]}>
+                  {t.emergencyDetailsSub}
                 </Text>
 
-                <Text style={s.label}>People with you</Text>
+                <Text style={[s.label, { color: c.tx }]}>{t.peopleWithYou}</Text>
                 <TextInput
-                  style={s.input}
+                  style={[s.input, { backgroundColor: c.card, borderColor: c.bd, color: c.tx }]}
                   value={head}
                   onChangeText={(txt) => setHead(txt.replace(/[^0-9]/g, ''))}
                   keyboardType="number-pad"
-                  placeholder="Enter number of people (e.g., 4)"
-                  placeholderTextColor={T.muted}
+                  placeholder={t.peoplePlaceholder}
+                  placeholderTextColor={c.mut}
                   maxLength={3}
                 />
 
-                <Text style={s.label}>Anyone needing extra assistance?</Text>
+                <Text style={[s.label, { color: c.tx }]}>{t.extraAssistance}</Text>
                 <View style={s.chips}>
                   {VULS.map((item) => (
                     <Chip
@@ -354,38 +353,42 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                   ))}
                 </View>
 
-                <Text style={s.label}>Full name</Text>
+                <Text style={[s.label, { color: c.tx }]}>{t.fullName}</Text>
                 <TextInput
-                  style={s.input}
+                  style={[s.input, { backgroundColor: c.card, borderColor: c.bd, color: c.tx }]}
                   value={name}
                   onChangeText={setName}
                   placeholder="Enter your name"
-                  placeholderTextColor={T.muted}
+                  placeholderTextColor={c.mut}
                   autoCapitalize="words"
                 />
 
-                <Text style={s.label}>Contact number</Text>
+                <Text style={[s.label, { color: c.tx }]}>{t.contactNumber}</Text>
                 <TextInput
-                  style={s.input}
+                  style={[s.input, { backgroundColor: c.card, borderColor: c.bd, color: c.tx }]}
                   value={phone}
                   onChangeText={setPhone}
                   keyboardType="phone-pad"
                   placeholder="Enter your phone number"
-                  placeholderTextColor={T.muted}
+                  placeholderTextColor={c.mut}
                 />
 
-                <Text style={s.label}>Nearby landmark or instructions</Text>
+                <Text style={[s.label, { color: c.tx }]}>{t.landmarkLabel}</Text>
                 <TextInput
-                  style={[s.input, s.textarea, { minHeight: 90, textAlignVertical: 'top' }]}
+                  style={[
+                    s.input,
+                    s.textarea,
+                    { backgroundColor: c.card, borderColor: c.bd, color: c.tx, minHeight: 90, textAlignVertical: 'top' },
+                  ]}
                   value={desc}
                   onChangeText={setDesc}
                   multiline
-                  placeholder="Describe a nearby landmark or other useful details"
-                  placeholderTextColor={T.muted}
+                  placeholder={t.landmarkPlaceholder}
+                  placeholderTextColor={c.mut}
                 />
 
                 <Btn
-                  title={saving ? 'Saving details...' : 'Save Emergency Details'}
+                  title={saving ? t.savingDetails : t.saveDetails}
                   onPress={save}
                   disabled={saving || !!mine.sending}
                   style={[s.mt12, { borderRadius: 999 }]}
@@ -395,6 +398,20 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
           )
         }
       </BottomSheet>
+
+      <ExecutiveModal
+        visible={rescueModalOpen}
+        onClose={() => setRescueModalOpen(false)}
+        icon="checkmark-circle"
+        tone="ok"
+        badge="SAFETY CONFIRMATION"
+        title={t.confirmRescueTitle}
+        subtitle={t.confirmRescueBody}
+        actions={[
+          { label: t.cancel, kind: 'sec', onPress: () => setRescueModalOpen(false) },
+          { label: t.yesIAmSafe, kind: 'ok', onPress: runConfirmRescue },
+        ]}
+      />
     </KeyboardAvoidingView>
   );
 }

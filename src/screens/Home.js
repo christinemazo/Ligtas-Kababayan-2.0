@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   Keyboard,
   Pressable,
   ScrollView,
@@ -11,8 +10,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { BottomSheet, Btn, FadeBar, s } from '../ui';
-import { STATUS, STEPS } from '../constants';
+import { BottomSheet, Btn, ExecutiveModal, FadeBar, s, useLang, useTheme } from '../ui';
+import { LANGUAGES, STATUS, STEPS_BY_LANG } from '../constants';
 import { T, st } from './Styles';
 
 const VIEWBOX = '124.40,12.30,124.85,11.85';
@@ -39,7 +38,6 @@ async function reverseName(l) {
   const data = await res.json();
   const a = data.address || {};
 
-  // Prioritize specific barangay tags before broader district tags like "City Proper"
   const candidates = [
     a.quarter,
     a.village,
@@ -66,7 +64,12 @@ async function reverseName(l) {
 }
 
 function StatusBanner({ mine, onPress, onRescued }) {
+  const { dark, c } = useTheme();
+  const { lang, t } = useLang();
+  const steps = STEPS_BY_LANG[lang] || STEPS_BY_LANG.en;
   const [confirming, setConfirming] = useState(false);
+  const [rescueModalOpen, setRescueModalOpen] = useState(false);
+
   const failed = !!mine.error;
   const sent = !!mine.id;
   const reached = Math.max(0, STATUS.indexOf(mine.status));
@@ -76,8 +79,8 @@ function StatusBanner({ mine, onPress, onRescued }) {
     ? 'SOS Not Sent'
     : sent
       ? isReceivedByAdmin
-        ? 'Rescuer On The Way'
-        : `Active SOS · ${STEPS[reached]}`
+        ? t.rescuerOnTheWay
+        : `Active SOS · ${steps[reached]}`
       : mine.sending
         ? 'Sending SOS...'
         : 'SOS Queued Offline';
@@ -88,83 +91,92 @@ function StatusBanner({ mine, onPress, onRescued }) {
       ? `Ref: ${mine.id}${isReceivedByAdmin ? ' · Responders acknowledged' : ''}`
       : 'Waiting for connection';
 
-  const bg = failed ? T.redSoft : sent ? T.greenSoft : T.yellowSoft;
-  const accent = failed ? T.red : sent ? T.green : T.yellowText;
+  const bg = failed ? c.sosSoft : sent ? c.okSoft : c.warnSoft;
+  const accent = failed ? c.sos : sent ? c.ok : c.warn;
 
-  const confirmRescuePress = () => {
-    if (!isReceivedByAdmin) return;
-
-    Alert.alert(
-      'Confirm Rescue',
-      'Are you sure you have been rescued and are now safe? This will close your active SOS request.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Yes, I am safe',
-          onPress: async () => {
-            setConfirming(true);
-            try {
-              await onRescued?.();
-            } finally {
-              setConfirming(false);
-            }
-          },
-        },
-      ]
-    );
+  const runConfirmRescue = async () => {
+    setRescueModalOpen(false);
+    setConfirming(true);
+    try {
+      await onRescued?.();
+    } finally {
+      setConfirming(false);
+    }
   };
 
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      style={({ pressed }) => [
-        st.gmapsStatusCard,
-        { backgroundColor: bg, borderColor: accent },
-        pressed && s.pressed,
-      ]}
-    >
-      <View style={st.gmapsStatusTop}>
-        <View style={{ flex: 1 }}>
-          <Text style={[st.gmapsStatusTitle, { color: accent }]}>{title}</Text>
-          <Text style={st.gmapsStatusSub}>{sub}</Text>
+    <>
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        style={({ pressed }) => [
+          st.gmapsStatusCard,
+          { backgroundColor: bg, borderColor: accent },
+          pressed && s.pressed,
+        ]}
+      >
+        <View style={st.gmapsStatusTop}>
+          <View style={{ flex: 1 }}>
+            <Text style={[st.gmapsStatusTitle, { color: accent }]}>{title}</Text>
+            <Text style={[st.gmapsStatusSub, { color: c.tx }]}>{sub}</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={accent} />
         </View>
-        <Ionicons name="chevron-forward" size={20} color={accent} />
-      </View>
 
-      {sent && (
-        <View style={st.miniStepsRow}>
-          {STEPS.map((step, i) => (
-            <View key={step} style={st.miniStepCol}>
-              <View style={[st.miniStepBar, i <= reached && st.miniStepBarDone]} />
-              <Text style={[st.tiny, st.miniStepText]}>{step}</Text>
-            </View>
-          ))}
-        </View>
-      )}
+        {sent && (
+          <View style={st.miniStepsRow}>
+            {steps.map((step, i) => (
+              <View key={step} style={st.miniStepCol}>
+                <View
+                  style={[
+                    st.miniStepBar,
+                    { backgroundColor: dark ? '#23324D' : '#CBD5E1' },
+                    i <= reached && { backgroundColor: c.ok },
+                  ]}
+                />
+                <Text style={[st.tiny, st.miniStepText, { color: c.mut }]}>{step}</Text>
+              </View>
+            ))}
+          </View>
+        )}
 
-      {!failed && mine.status !== 'done' && (
-        <View style={{ marginTop: 12 }}>
-          <Btn
-            small
-            title={
-              confirming
-                ? 'Confirming...'
-                : isReceivedByAdmin
-                  ? 'I Have Been Rescued'
-                  : 'Waiting for Admin to Receive SOS'
-            }
-            onPress={confirmRescuePress}
-            disabled={confirming || !isReceivedByAdmin}
-            style={{
-              backgroundColor: isReceivedByAdmin ? T.green : T.disabled,
-              borderRadius: 999,
-              minHeight: 38,
-            }}
-          />
-        </View>
-      )}
-    </Pressable>
+        {!failed && mine.status !== 'done' && (
+          <View style={{ marginTop: 12 }}>
+            <Btn
+              small
+              title={
+                confirming
+                  ? 'Confirming...'
+                  : isReceivedByAdmin
+                    ? t.iHaveBeenRescued
+                    : t.waitingAdminReceive
+              }
+              onPress={() => isReceivedByAdmin && setRescueModalOpen(true)}
+              disabled={confirming || !isReceivedByAdmin}
+              style={{
+                backgroundColor: isReceivedByAdmin ? c.ok : dark ? '#334155' : T.disabled,
+                borderRadius: 999,
+                minHeight: 38,
+              }}
+            />
+          </View>
+        )}
+      </Pressable>
+
+      <ExecutiveModal
+        visible={rescueModalOpen}
+        onClose={() => setRescueModalOpen(false)}
+        icon="checkmark-circle"
+        tone="ok"
+        badge="SAFETY CONFIRMATION"
+        title={t.confirmRescueTitle}
+        subtitle={t.confirmRescueBody}
+        actions={[
+          { label: t.cancel, kind: 'sec', onPress: () => setRescueModalOpen(false) },
+          { label: t.yesIAmSafe, kind: 'ok', onPress: runConfirmRescue },
+        ]}
+      />
+    </>
   );
 }
 
@@ -181,9 +193,12 @@ export default function Home({
   onStatus,
   onRescued,
 }) {
+  const { dark, c, toggleDark } = useTheme();
+  const { lang, setLang, t } = useLang();
   const displayName = user?.user_metadata?.full_name || user?.email || 'Citizen';
   const initial = displayName.trim().charAt(0).toUpperCase() || 'C';
 
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [denied, setDenied] = useState(false);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState(false);
@@ -340,19 +355,8 @@ export default function Home({
     track();
   };
 
-  const confirmAccountMenu = () => {
-    Alert.alert(
-      displayName,
-      user?.email || 'Signed in citizen',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Sign out', style: 'destructive', onPress: onSignOut },
-      ]
-    );
-  };
-
   const locationText = !loc
-    ? 'Locating your GPS...'
+    ? t.locatingGps
     : loc.label ||
       (!editing && query
         ? query
@@ -365,17 +369,17 @@ export default function Home({
   const sheetHeader = (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
       <View style={[st.gmapsPlaceHeader, { flex: 1, marginBottom: 0 }]}>
-        <View style={st.gmapsPlacePinBadge}>
-          <Ionicons name="location" size={20} color={T.red} />
+        <View style={[st.gmapsPlacePinBadge, { backgroundColor: c.sosSoft, borderColor: c.sosRing }]}>
+          <Ionicons name="location" size={20} color={c.sos} />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={st.gmapsPlaceTitle} numberOfLines={1}>
+          <Text style={[st.gmapsPlaceTitle, { color: c.tx }]} numberOfLines={1}>
             {locationText}
           </Text>
-          <Text style={st.gmapsPlaceSub}>
+          <Text style={[st.gmapsPlaceSub, { color: c.mut }]}>
             {loc
-              ? `${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)} · Swipe down for full map`
-              : 'Waiting for GPS coordinates...'}
+              ? `${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)} · ${t.swipeDownMap}`
+              : t.waitingCoords}
           </Text>
         </View>
       </View>
@@ -383,25 +387,32 @@ export default function Home({
       <Pressable
         onPress={useGps}
         accessibilityRole="button"
-        accessibilityLabel="Center on my GPS location"
-        style={[st.gmapsBackCircle, { backgroundColor: T.navySoft, marginLeft: 8 }]}
+        accessibilityLabel={t.recenterGps}
+        style={[st.gmapsBackCircle, { backgroundColor: c.priSoft, marginLeft: 8 }]}
       >
-        <Ionicons name="locate" size={20} color={T.navy} />
+        <Ionicons name="locate" size={20} color={c.pri} />
       </Pressable>
     </View>
   );
 
   return (
     <View style={{ flex: 1 }} pointerEvents="box-none">
-      {/* TOP FLOATING SEARCH BAR & ACTION CHIPS */}
       <FadeBar style={st.gmapsTopArea}>
-        <View style={st.gmapsSearchPill}>
-          <Ionicons name="search" size={19} color={T.muted} style={{ marginRight: 9 }} />
+        <View
+          style={[
+            st.gmapsSearchPill,
+            {
+              backgroundColor: dark ? 'rgba(17, 26, 46, 0.96)' : 'rgba(255, 255, 255, 0.98)',
+              borderColor: c.bd,
+            },
+          ]}
+        >
+          <Ionicons name="search" size={19} color={c.mut} style={{ marginRight: 9 }} />
 
           <TextInput
-            style={st.gmapsSearchInput}
-            placeholder="Search barangay, road, or landmark"
-            placeholderTextColor={T.muted}
+            style={[st.gmapsSearchInput, { color: c.tx }]}
+            placeholder={t.searchPlaceholder}
+            placeholderTextColor={c.mut}
             value={query}
             onChangeText={setQuery}
             onFocus={() => setEditing(true)}
@@ -409,55 +420,93 @@ export default function Home({
             selectTextOnFocus
             returnKeyType="search"
             onSubmitEditing={search}
-            accessibilityLabel="Search address or landmark"
+            accessibilityLabel={t.searchPlaceholder}
           />
 
           {query.length > 0 && editing && (
             <Pressable onPress={() => setQuery('')} hitSlop={8} style={{ paddingHorizontal: 6 }}>
-              <Ionicons name="close-circle" size={18} color={T.muted} />
+              <Ionicons name="close-circle" size={18} color={c.mut} />
             </Pressable>
           )}
 
-          {/* Profile Avatar Circle */}
           <Pressable
-            onPress={confirmAccountMenu}
+            onPress={() => setAccountModalOpen(true)}
             accessibilityRole="button"
-            accessibilityLabel="Account options"
-            style={st.gmapsAvatar}
+            accessibilityLabel="Account, theme, and language options"
+            style={[
+              st.gmapsAvatar,
+              {
+                backgroundColor: dark ? '#1E3A5F' : T.navy,
+                borderColor: dark ? 'rgba(56, 189, 248, 0.4)' : 'rgba(16, 42, 67, 0.15)',
+              },
+            ]}
           >
             <Text style={st.gmapsAvatarText}>{initial}</Text>
           </Pressable>
         </View>
 
-        {/* Quick Action Chips */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={st.gmapsChipRow}
         >
-          <Pressable onPress={onShelters} style={st.gmapsChip}>
-            <Ionicons name="business" size={15} color={T.navy} />
-            <Text style={st.gmapsChipText}>Evacuation Shelters</Text>
+          <Pressable
+            onPress={onShelters}
+            style={[
+              st.gmapsChip,
+              {
+                backgroundColor: dark ? 'rgba(17, 26, 46, 0.96)' : 'rgba(255, 255, 255, 0.97)',
+                borderColor: c.bd,
+              },
+            ]}
+          >
+            <Ionicons name="business" size={15} color={c.pri} />
+            <Text style={[st.gmapsChipText, { color: c.tx }]}>{t.evacShelters}</Text>
           </Pressable>
 
-          <Pressable onPress={useGps} style={st.gmapsChip}>
-            <Ionicons name="navigate" size={15} color={T.blue} />
-            <Text style={st.gmapsChipText}>Recenter GPS</Text>
+          <Pressable
+            onPress={useGps}
+            style={[
+              st.gmapsChip,
+              {
+                backgroundColor: dark ? 'rgba(17, 26, 46, 0.96)' : 'rgba(255, 255, 255, 0.97)',
+                borderColor: c.bd,
+              },
+            ]}
+          >
+            <Ionicons name="navigate" size={15} color={c.water} />
+            <Text style={[st.gmapsChipText, { color: c.tx }]}>{t.recenterGps}</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={toggleDark}
+            style={[
+              st.gmapsChip,
+              {
+                backgroundColor: dark ? 'rgba(17, 26, 46, 0.96)' : 'rgba(255, 255, 255, 0.97)',
+                borderColor: c.bd,
+              },
+            ]}
+          >
+            <Ionicons name={dark ? 'sunny' : 'moon'} size={15} color={dark ? '#FBBF24' : T.navy} />
+            <Text style={[st.gmapsChipText, { color: c.tx }]}>{dark ? t.lightMode : t.darkMode}</Text>
           </Pressable>
 
           {mine && (
-            <Pressable onPress={onStatus} style={[st.gmapsChip, { borderColor: T.green, backgroundColor: T.greenSoft }]}>
-              <Ionicons name="pulse" size={15} color={T.green} />
-              <Text style={[st.gmapsChipText, { color: T.green }]}>Live SOS Status</Text>
+            <Pressable
+              onPress={onStatus}
+              style={[st.gmapsChip, { borderColor: c.ok, backgroundColor: c.okSoft }]}
+            >
+              <Ionicons name="pulse" size={15} color={c.ok} />
+              <Text style={[st.gmapsChipText, { color: c.ok }]}>{t.liveSosStatus}</Text>
             </Pressable>
           )}
         </ScrollView>
 
-        {/* Search Dropdown */}
         {(results.length > 0 || !!msg || searching) && (
-          <View style={st.gmapsDropdown}>
+          <View style={[st.gmapsDropdown, { backgroundColor: c.card, borderColor: c.bd }]}>
             {searching && (
-              <Text style={{ padding: 14, color: T.muted, fontSize: 14 }}>
+              <Text style={{ padding: 14, color: c.mut, fontSize: 14 }}>
                 Searching locations...
               </Text>
             )}
@@ -468,33 +517,32 @@ export default function Home({
                 onPress={() => pick(p)}
                 style={[
                   st.gmapsDropdownRow,
-                  { borderBottomWidth: i < results.length - 1 ? 1 : 0 },
+                  { borderBottomColor: c.bd, borderBottomWidth: i < results.length - 1 ? 1 : 0 },
                 ]}
               >
-                <Ionicons name="location-outline" size={18} color={T.muted} style={{ marginRight: 10 }} />
-                <Text style={{ flex: 1, color: T.text, fontSize: 14 }} numberOfLines={2}>
+                <Ionicons name="location-outline" size={18} color={c.mut} style={{ marginRight: 10 }} />
+                <Text style={{ flex: 1, color: c.tx, fontSize: 14 }} numberOfLines={2}>
                   {shortName(p)}
                 </Text>
               </Pressable>
             ))}
 
             {!!msg && (
-              <Text style={{ padding: 14, color: T.muted, fontSize: 13 }}>{msg}</Text>
+              <Text style={{ padding: 14, color: c.mut, fontSize: 13 }}>{msg}</Text>
             )}
           </View>
         )}
 
         {denied && (
-          <View style={st.gmapsWarnPill}>
-            <Ionicons name="warning" size={16} color={T.yellowText} style={{ marginRight: 7 }} />
-            <Text style={{ color: T.text, fontSize: 12, flex: 1, fontWeight: '500' }}>
-              GPS is off. Tap anywhere on the map to drop your rescue pin.
+          <View style={[st.gmapsWarnPill, { backgroundColor: c.warnSoft, borderColor: c.warning }]}>
+            <Ionicons name="warning" size={16} color={c.warn} style={{ marginRight: 7 }} />
+            <Text style={{ color: c.tx, fontSize: 12, flex: 1, fontWeight: '500' }}>
+              {t.gpsOffWarn}
             </Text>
           </View>
         )}
       </FadeBar>
 
-      {/* SWIPEABLE BOTTOM SHEET */}
       <BottomSheet
         header={sheetHeader}
         expandedRatio={mine ? 0.52 : 0.37}
@@ -503,26 +551,33 @@ export default function Home({
       >
         {({ isExpanded }) => (
           <>
-            {/* Primary Action Pills: Request SOS + Shelters */}
             <View style={st.gmapsActionRow}>
               <Pressable
                 onPress={onSos}
                 accessibilityRole="button"
-                accessibilityLabel="Request emergency rescue"
-                style={({ pressed }) => [st.gmapsSosPill, pressed && { opacity: 0.88 }]}
+                accessibilityLabel={t.requestSos}
+                style={({ pressed }) => [
+                  st.gmapsSosPill,
+                  { backgroundColor: c.sos, shadowColor: c.sos },
+                  pressed && { opacity: 0.88 },
+                ]}
               >
                 <Ionicons name="alert-circle" size={21} color={T.white} />
-                <Text style={st.gmapsSosPillText}>Request SOS</Text>
+                <Text style={st.gmapsSosPillText}>{t.requestSos}</Text>
               </Pressable>
 
               <Pressable
                 onPress={onShelters}
                 accessibilityRole="button"
-                accessibilityLabel="Find an evacuation shelter"
-                style={({ pressed }) => [st.gmapsSecPill, pressed && { opacity: 0.85 }]}
+                accessibilityLabel={t.shelters}
+                style={({ pressed }) => [
+                  st.gmapsSecPill,
+                  { backgroundColor: c.priSoft, borderColor: c.bd },
+                  pressed && { opacity: 0.85 },
+                ]}
               >
-                <Ionicons name="business" size={18} color={T.navy} />
-                <Text style={st.gmapsSecPillText}>Shelters</Text>
+                <Ionicons name="business" size={18} color={c.pri} />
+                <Text style={[st.gmapsSecPillText, { color: c.pri }]}>{t.shelters}</Text>
               </Pressable>
             </View>
 
@@ -535,16 +590,127 @@ export default function Home({
                 <StatusBanner mine={mine} onPress={onStatus} onRescued={onRescued} />
               )}
 
-              <View style={st.gmapsSafetyStrip}>
-                <Ionicons name="shield-checkmark" size={17} color={T.green} style={{ marginRight: 9 }} />
-                <Text style={st.gmapsSafetyText}>
-                  Avoid moving floodwater. Drag the red pin on the map to your exact rooftop or street before sending SOS.
+              <View style={[st.gmapsSafetyStrip, { backgroundColor: c.surface, borderColor: c.bd }]}>
+                <Ionicons name="shield-checkmark" size={17} color={c.ok} style={{ marginRight: 9 }} />
+                <Text style={[st.gmapsSafetyText, { color: c.mut }]}>
+                  {t.safetyTip}
                 </Text>
               </View>
             </ScrollView>
           </>
         )}
       </BottomSheet>
+
+      <ExecutiveModal
+        visible={accountModalOpen}
+        onClose={() => setAccountModalOpen(false)}
+        icon="person-circle"
+        tone="pri"
+        badge="CITIZEN PROFILE"
+        title={displayName}
+        subtitle={user?.email || 'Verified Citizen Account'}
+        actions={[
+          {
+            label: t.close,
+            kind: 'sec',
+            onPress: () => setAccountModalOpen(false),
+          },
+          {
+            label: t.signOut,
+            kind: 'sos',
+            onPress: () => {
+              setAccountModalOpen(false);
+              onSignOut();
+            },
+          },
+        ]}
+      >
+        <Pressable
+          onPress={toggleDark}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            backgroundColor: c.surface,
+            borderWidth: 1,
+            borderColor: c.bd,
+            borderRadius: 16,
+            padding: 14,
+            marginTop: 16,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Ionicons name={dark ? 'moon' : 'sunny'} size={19} color={dark ? '#FBBF24' : T.navy} />
+            <View>
+              <Text style={{ fontSize: 14, fontWeight: '800', color: c.tx }}>
+                {t.appearanceMode}
+              </Text>
+              <Text style={{ fontSize: 12, color: c.mut }}>
+                {dark ? 'Obsidian Dark Theme' : 'Daylight Light Theme'}
+              </Text>
+            </View>
+          </View>
+          <View
+            style={{
+              backgroundColor: c.priSoft,
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              borderRadius: 999,
+            }}
+          >
+            <Text style={{ color: c.pri, fontSize: 11.5, fontWeight: '800' }}>
+              {dark ? 'DARK' : 'LIGHT'}
+            </Text>
+          </View>
+        </Pressable>
+
+        <View
+          style={{
+            backgroundColor: c.surface,
+            borderWidth: 1,
+            borderColor: c.bd,
+            borderRadius: 16,
+            padding: 14,
+            marginTop: 12,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+            <Ionicons name="language" size={18} color={c.pri} />
+            <Text style={{ fontSize: 14, fontWeight: '800', color: c.tx }}>
+              {t.selectLanguage}
+            </Text>
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {LANGUAGES.map((item) => {
+              const active = lang === item.code;
+              return (
+                <Pressable
+                  key={item.code}
+                  onPress={() => setLang(item.code)}
+                  style={{
+                    paddingVertical: 7,
+                    paddingHorizontal: 13,
+                    borderRadius: 999,
+                    backgroundColor: active ? c.pri : c.card,
+                    borderWidth: 1,
+                    borderColor: active ? c.pri : c.bd,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: '800',
+                      color: active ? (dark ? '#0B1220' : '#FFFFFF') : c.tx,
+                    }}
+                  >
+                    {item.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </ExecutiveModal>
     </View>
   );
 }

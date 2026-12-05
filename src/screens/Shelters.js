@@ -8,11 +8,13 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { BottomSheet, FadeBar } from '../ui';
+import { BottomSheet, FadeBar, useLang, useTheme } from '../ui';
 import { getShelters } from '../api';
-import { T, st } from './Styles';
+import { st } from './Styles';
 
 export default function Shelters({ onBack }) {
+  const { dark, c } = useTheme();
+  const { t } = useLang();
   const [list, setList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -53,25 +55,25 @@ export default function Shelters({ onBack }) {
   const sheetHeader = (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
       <View style={{ flex: 1, paddingRight: 8 }}>
-        <Text style={{ fontSize: 19, fontWeight: '800', color: T.navy, letterSpacing: -0.3 }}>
-          Evacuation Shelters
+        <Text style={{ fontSize: 19, fontWeight: '800', color: c.tx, letterSpacing: -0.3 }}>
+          {t.evacShelters}
         </Text>
-        <Text style={{ fontSize: 12, color: T.muted, marginTop: 2 }}>
-          Live safe center capacity · Drag down for map
+        <Text style={{ fontSize: 12, color: c.mut, marginTop: 2 }}>
+          {t.liveCenterCap}
         </Text>
       </View>
 
       <View
         style={{
-          backgroundColor: T.navySoft,
+          backgroundColor: c.priSoft,
           borderWidth: 1,
-          borderColor: 'rgba(16, 42, 67, 0.12)',
+          borderColor: c.bd,
           paddingHorizontal: 11,
           paddingVertical: 6,
           borderRadius: 999,
         }}
       >
-        <Text style={{ color: T.navy, fontSize: 11.5, fontWeight: '800' }}>
+        <Text style={{ color: c.pri, fontSize: 11.5, fontWeight: '800' }}>
           {openCount} Open · {totalSlots} Slots
         </Text>
       </View>
@@ -80,31 +82,38 @@ export default function Shelters({ onBack }) {
 
   return (
     <View style={{ flex: 1 }} pointerEvents="box-none">
-      {/* Top Floating Search & Back Pill */}
       <FadeBar style={st.gmapsTopArea}>
-        <View style={st.gmapsNavPill}>
+        <View
+          style={[
+            st.gmapsNavPill,
+            {
+              backgroundColor: dark ? 'rgba(17, 26, 46, 0.96)' : 'rgba(255, 255, 255, 0.98)',
+              borderColor: c.bd,
+            },
+          ]}
+        >
           <Pressable
             onPress={onBack}
             hitSlop={10}
-            style={st.gmapsBackCircle}
+            style={[st.gmapsBackCircle, { backgroundColor: c.surface }]}
             accessibilityRole="button"
             accessibilityLabel="Back to map"
           >
-            <Ionicons name="arrow-back" size={20} color={T.navy} />
+            <Ionicons name="arrow-back" size={20} color={c.tx} />
           </Pressable>
 
           <TextInput
-            style={[st.gmapsSearchInput, { marginLeft: 11 }]}
-            placeholder="Filter shelters or barangay..."
-            placeholderTextColor={T.muted}
+            style={[st.gmapsSearchInput, { color: c.tx, marginLeft: 11 }]}
+            placeholder={t.filterShelters}
+            placeholderTextColor={c.mut}
             value={filter}
             onChangeText={setFilter}
-            accessibilityLabel="Filter evacuation shelters"
+            accessibilityLabel={t.filterShelters}
           />
 
           {filter.length > 0 && (
             <Pressable onPress={() => setFilter('')} hitSlop={8} style={{ paddingHorizontal: 6 }}>
-              <Ionicons name="close-circle" size={18} color={T.muted} />
+              <Ionicons name="close-circle" size={18} color={c.mut} />
             </Pressable>
           )}
 
@@ -114,33 +123,32 @@ export default function Shelters({ onBack }) {
             style={{ paddingHorizontal: 8 }}
             accessibilityLabel="Refresh shelters"
           >
-            <Ionicons name="refresh" size={20} color={T.navy} />
+            <Ionicons name="refresh" size={20} color={c.pri} />
           </Pressable>
         </View>
       </FadeBar>
 
-      {/* Swipeable Bottom Sheet for Shelters */}
       <BottomSheet header={sheetHeader} expandedRatio={0.76} collapsedHeight={118} startExpanded>
         {({ isExpanded }) =>
           loading ? (
             <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-              <ActivityIndicator size="large" color={T.navy} />
-              <Text style={{ color: T.muted, fontSize: 13, marginTop: 10, fontWeight: '600' }}>
-                Loading evacuation centers...
+              <ActivityIndicator size="large" color={c.pri} />
+              <Text style={{ color: c.mut, fontSize: 13, marginTop: 10, fontWeight: '600' }}>
+                {t.loadingCenters}
               </Text>
             </View>
           ) : error ? (
             <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16 }}>
-              <Ionicons name="cloud-offline-outline" size={34} color={T.red} />
-              <Text style={{ color: T.text, fontSize: 14, textAlign: 'center', marginTop: 8 }}>
+              <Ionicons name="cloud-offline-outline" size={34} color={c.sos} />
+              <Text style={{ color: c.tx, fontSize: 14, textAlign: 'center', marginTop: 8 }}>
                 {error}
               </Text>
               <Pressable
                 onPress={load}
-                style={[st.gmapsSecPill, { marginTop: 14, flex: 0, paddingHorizontal: 22 }]}
+                style={[st.gmapsSecPill, { backgroundColor: c.priSoft, borderColor: c.bd, marginTop: 14, flex: 0, paddingHorizontal: 22 }]}
               >
-                <Ionicons name="refresh" size={16} color={T.navy} />
-                <Text style={st.gmapsSecPillText}>Try again</Text>
+                <Ionicons name="refresh" size={16} color={c.pri} />
+                <Text style={[st.gmapsSecPillText, { color: c.pri }]}>Try again</Text>
               </Pressable>
             </View>
           ) : (
@@ -151,8 +159,8 @@ export default function Shelters({ onBack }) {
               showsVerticalScrollIndicator={false}
             >
               {filtered.length === 0 ? (
-                <Text style={{ color: T.muted, textAlign: 'center', paddingVertical: 28 }}>
-                  No evacuation shelters match your search.
+                <Text style={{ color: c.mut, textAlign: 'center', paddingVertical: 28 }}>
+                  {t.noSheltersMatch}
                 </Text>
               ) : (
                 filtered.map((item) => {
@@ -166,9 +174,9 @@ export default function Shelters({ onBack }) {
                     <View
                       key={item.id}
                       style={{
-                        backgroundColor: T.background,
+                        backgroundColor: c.surface,
                         borderWidth: 1.2,
-                        borderColor: full ? 'rgba(198, 40, 40, 0.2)' : T.border,
+                        borderColor: full ? c.sosRing : c.bd,
                         borderRadius: 18,
                         padding: 15,
                         marginBottom: 11,
@@ -182,13 +190,13 @@ export default function Shelters({ onBack }) {
                         }}
                       >
                         <View style={{ flex: 1, paddingRight: 10 }}>
-                          <Text style={{ fontSize: 16, fontWeight: '800', color: T.navy, letterSpacing: -0.2 }}>
+                          <Text style={{ fontSize: 16, fontWeight: '800', color: c.tx, letterSpacing: -0.2 }}>
                             {item.name}
                           </Text>
                           {!!item.barangay && (
                             <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
-                              <Ionicons name="location-outline" size={14} color={T.muted} />
-                              <Text style={{ fontSize: 12.5, color: T.muted, marginLeft: 4, fontWeight: '500' }}>
+                              <Ionicons name="location-outline" size={14} color={c.mut} />
+                              <Text style={{ fontSize: 12.5, color: c.mut, marginLeft: 4, fontWeight: '500' }}>
                                 Brgy. {item.barangay}
                               </Text>
                             </View>
@@ -198,45 +206,44 @@ export default function Shelters({ onBack }) {
                         <View
                           style={[
                             st.pill,
-                            { backgroundColor: full ? T.redSoft : T.greenSoft },
+                            { backgroundColor: full ? c.sosSoft : c.okSoft },
                           ]}
                         >
                           <Text
                             style={[
                               st.pillText,
-                              { color: full ? T.red : T.green },
+                              { color: full ? c.sos : c.ok },
                             ]}
                           >
-                            {full ? 'FULL' : `${remaining} LEFT`}
+                            {full ? t.full : `${remaining} ${t.left}`}
                           </Text>
                         </View>
                       </View>
 
-                      {/* Capacity Progress Bar */}
-                      <View style={[st.bar, { marginTop: 12, marginBottom: 7 }]}>
+                      <View style={[st.bar, { backgroundColor: dark ? '#23324D' : '#E2E8F0', marginTop: 12, marginBottom: 7 }]}>
                         <View
                           style={[
                             st.barFill,
                             {
                               width: `${pct}%`,
-                              backgroundColor: full ? T.red : pct > 80 ? T.yellow : T.green,
+                              backgroundColor: full ? c.sos : pct > 80 ? c.warning : c.ok,
                             },
                           ]}
                         />
                       </View>
 
                       <View style={st.between}>
-                        <Text style={{ fontSize: 12.5, color: T.muted, fontWeight: '500' }}>
-                          Occupied: {occ} / {item.capacity}
+                        <Text style={{ fontSize: 12.5, color: c.mut, fontWeight: '500' }}>
+                          {t.occupied}: {occ} / {item.capacity}
                         </Text>
                         <Text
                           style={{
                             fontSize: 12.5,
                             fontWeight: '800',
-                            color: full ? T.red : T.green,
+                            color: full ? c.sos : c.ok,
                           }}
                         >
-                          {pct}% full
+                          {pct}% {t.fullPct}
                         </Text>
                       </View>
                     </View>
