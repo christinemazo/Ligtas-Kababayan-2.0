@@ -33,9 +33,6 @@
 }
 
 /* add-evacuation-center collapsible card */
-details.card {
-  border-left: 2.5px solid var(--gold);
-}
 details.card summary {
   cursor: pointer;
   list-style: none;
@@ -45,6 +42,7 @@ details.card summary {
   font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.01em;
+  -webkit-user-select: none;
   user-select: none;
 }
 details.card summary::-webkit-details-marker { display: none; }

@@ -42,10 +42,10 @@ export async function mountOverview(el, ctx) {
     const occ = total(shelters, "occupied");
 
     q("#stats").innerHTML =
-      statCard({ icon: "🚨", tone: "blue", value: reports.length, label: "Open reports" }) +
-      statCard({ icon: "⚠️", tone: "red", value: vulnerable, label: "With vulnerable people" }) +
-      statCard({ icon: "🔔", tone: "amber", value: fresh, label: "Not yet acknowledged" }) +
-      statCard({ icon: "✅", tone: "green", value: reports.length - fresh, label: "Acknowledged" });
+      statCard({ icon: "🚨", tone: "blue", value: reports.length, label: "Open reports", href: "#/reports" }) +
+      statCard({ icon: "⚠️", tone: "red", value: vulnerable, label: "With vulnerable people", href: "#/reports?only=vul" }) +
+      statCard({ icon: "🔔", tone: "amber", value: fresh, label: "Not yet acknowledged", href: "#/reports?only=new" }) +
+      statCard({ icon: "✅", tone: "green", value: reports.length - fresh, label: "Acknowledged", href: "#/reports?only=ack" });
 
     const counts = [1, 2, 3, 4, 5].map((l) => reports.filter((r) => r.level === l).length);
     q("#levels").innerHTML = barChart(levelBars(counts));

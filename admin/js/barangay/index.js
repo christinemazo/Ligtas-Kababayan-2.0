@@ -29,7 +29,7 @@ export async function start({ me, user, signOut }) {
     ],
     pages: {
       overview: { title: "Overview", mount: (el) => mountOverview(el, ctx) },
-      reports: { title: "Reports", mount: (el) => mountReports(el, ctx) },
+      reports: { title: "Reports", mount: (el, params) => mountReports(el, ctx, params) },
       history: { title: "Rescued history", mount: (el) => mountHistory(el, ctx) },
       centers: { title: "Evacuation centers", mount: (el) => mountCenters(el, ctx) },
     },

@@ -148,7 +148,6 @@ export function fillAddresses(reports) {
 }
 
 // ---------- data ----------
-// Open reports (everything not yet "done"). barangayId = null means every barangay the account can see.
 export async function fetchOpenReports({ barangayId = null } = {}) {
   let q = sb.from("reports").select("*, barangays(name)").neq("status", "done");
   if (barangayId) q = q.eq("barangay_id", barangayId);
@@ -186,7 +185,7 @@ export function reportCard(r, { mapLink = false } = {}) {
        </button>`;
 
   return `
-    <div class="card" id="rc${r.id}">
+    <div class="card rc${r.vul.length ? " is-vul" : ""}" id="rc${r.id}">
       <div class="row">
         <b>${esc(r.code)}</b>
         <span class="tag ${r.level >= 4 ? "v" : ""}">${LEVEL[r.level]}</span>
@@ -229,35 +228,39 @@ export function miniRow(r) {
 }
 
 // ---------- evacuation center cards ----------
-// options.canEdit:   show the occupancy input + Update button
-// options.showWhere: show the barangay name under the center name
-export function shelterCard(s, { canEdit = false, showWhere = false } = {}) {
+export function shelterCard(s, { canEdit = false, canDelete = false, showWhere = false } = {}) {
   const where = showWhere
     ? `<p style="margin:0;font-size:13px">${esc(s.barangays?.name)}${canEdit ? "" : " · view only"}</p>`
     : "";
   const right = canEdit
-    ? `<span>
-        Occupied
-        <input type="number" min="0" max="${s.capacity}" value="${s.occupied}" id="oc${s.id}">
-        of ${s.capacity}
-        <button class="btn sec" style="width:auto;padding:8px 12px" data-shelter="${s.id}">Update</button>
-      </span>`
-    : `<span>Occupied <b>${s.occupied}</b> of ${s.capacity}</span>`;
+    ? `<div class="sh-ctl">
+        <span class="sh-label">Occupied</span>
+        <input type="number" min="0" max="${s.capacity}" value="${s.occupied}" id="oc${s.id}" aria-label="Occupied at ${esc(s.name)}">
+        <span class="sh-of">of ${s.capacity}</span>
+        <button class="btn sec sh-btn" data-shelter="${s.id}">Update</button>
+        ${canDelete ? `<button class="btn danger sh-btn" data-del="${s.id}" data-name="${esc(s.name)}">Remove</button>` : ""}
+      </div>`
+    : `<div class="sh-ctl sh-ro">
+        <span class="sh-label">Occupied</span>
+        <span class="sh-val">${s.occupied}</span>
+        <span class="sh-of">of ${s.capacity}</span>
+        <span class="sh-gap"></span>
+      </div>`;
   return `
     <div class="card row sh">
-      <div><b>${esc(s.name)}</b>${where}</div>
+      <div class="sh-info"><b>${esc(s.name)}</b>${where}</div>
       ${right}
     </div>`;
 }
 
 // ---------- dashboard widgets ----------
-// icon: an emoji. tone: blue | red | amber | green | purple
-export function statCard({ icon, tone = "blue", value, label, note = "" }) {
-  return `
-    <div class="card stat tone-${tone}">
+export function statCard({ icon, tone = "blue", value, label, note = "", href = "" }) {
+  const inner = `
       <div class="ico">${icon}</div>
-      <div><b>${esc(value)}</b><span>${esc(label)}</span>${note ? `<small>${esc(note)}</small>` : ""}</div>
-    </div>`;
+      <div><b>${esc(value)}</b><span>${esc(label)}</span>${note ? `<small>${esc(note)}</small>` : ""}</div>`;
+  return href
+    ? `<a class="card stat is-link tone-${tone}" href="${esc(href)}">${inner}</a>`
+    : `<div class="card stat tone-${tone}">${inner}</div>`;
 }
 
 // parts: [{ label, value, color }]. Drawn with a CSS conic-gradient, no chart library.
@@ -306,6 +309,22 @@ export function barChart(items) {
 // Reports per water level, ready for barChart()
 export const levelBars = (counts) =>
   counts.map((value, i) => ({ label: LEVEL[i + 1], value, color: LEVEL_COLORS[i + 1] }));
+
+// ---------- "only" filter on the Reports pages (#/reports?only=vul|new|ack) ----------
+export const ONLY = { vul: "With vulnerable people", new: "Not yet acknowledged", ack: "Acknowledged" };
+
+export function applyOnly(list, only) {
+  if (only === "vul") return list.filter((r) => r.vul.length);
+  if (only === "new") return list.filter((r) => r.status === "new");
+  if (only === "ack") return list.filter((r) => r.status === "ack");
+  return list;
+}
+
+export const onlyNote = (only, barangayId = null) =>
+  ONLY[only]
+    ? `<div class="filter-note"><span>Showing: <b>${esc(ONLY[only])}</b></span>
+         <a href="#/reports${barangayId ? `?b=${barangayId}` : ""}">Show all reports</a></div>`
+    : "";
 
 // ---------- actions both roles have ----------
 async function setReportStatus(id, status) {

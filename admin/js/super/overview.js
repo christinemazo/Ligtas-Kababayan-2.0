@@ -22,10 +22,10 @@ export async function mountOverview(el) {
     const t = d.totals;
 
     q("#stats").innerHTML =
-      statCard({ icon: "🚨", tone: "blue", value: num(t.open), label: "Open reports" }) +
-      statCard({ icon: "⚠️", tone: "red", value: num(t.vul), label: "With vulnerable people" }) +
-      statCard({ icon: "🔔", tone: "amber", value: num(t.fresh), label: "Not yet acknowledged" }) +
-      statCard({ icon: "📍", tone: "purple", value: `${t.withReports} of ${t.barangays}`, label: "Barangays with reports" });
+      statCard({ icon: "🚨", tone: "blue", value: num(t.open), label: "Open reports", href: "#/reports" }) +
+      statCard({ icon: "⚠️", tone: "red", value: num(t.vul), label: "With vulnerable people", href: "#/reports?only=vul" }) +
+      statCard({ icon: "🔔", tone: "amber", value: num(t.fresh), label: "Not yet acknowledged", href: "#/reports?only=new" }) +
+      statCard({ icon: "📍", tone: "purple", value: `${t.withReports} of ${t.barangays}`, label: "Barangays with reports", href: "#/barangays" });
 
     q("#levels").innerHTML = barChart(levelBars(t.levels));
     q("#evac").innerHTML = t.centers
