@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 
 import { sendResetCode, setNewPassword, signIn, signUp, verifyResetCode } from '../auth';
@@ -9,14 +8,6 @@ import { useLang } from '../ui';
 import { T, st } from './Styles';
 
 const APP_LOGO = require('../../assets/AppIcon2.png');
-const COOLDOWN_MS = 2 * 60 * 1000;
-const COOLDOWN_KEY = 'lk_auth_cooldown_until';
-
-const fmtCountdown = (sec) => {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
-};
 
 function IconInput({
   icon,
@@ -135,50 +126,9 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
-  const [cooldownUntil, setCooldownUntil] = useState(0);
-  const [secondsLeft, setSecondsLeft] = useState(0);
 
   const creating = mode === 'up';
   const validEmail = (m) => /^\S+@\S+\.\S+$/.test(m);
-
-  useEffect(() => {
-    AsyncStorage.getItem(COOLDOWN_KEY)
-      .then((raw) => {
-        const until = Number(raw || 0);
-        if (until > Date.now()) {
-          setCooldownUntil(until);
-          setSecondsLeft(Math.ceil((until - Date.now()) / 1000));
-        } else if (raw) {
-          AsyncStorage.removeItem(COOLDOWN_KEY).catch(() => {});
-        }
-      })
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (cooldownUntil <= Date.now()) {
-      setSecondsLeft(0);
-      return;
-    }
-    const update = () => {
-      const rem = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
-      setSecondsLeft(rem);
-      if (rem === 0) {
-        setCooldownUntil(0);
-        AsyncStorage.removeItem(COOLDOWN_KEY).catch(() => {});
-      }
-    };
-    update();
-    const timer = setInterval(update, 1000);
-    return () => clearInterval(timer);
-  }, [cooldownUntil]);
-
-  const startCooldown = () => {
-    const until = Date.now() + COOLDOWN_MS;
-    setCooldownUntil(until);
-    setSecondsLeft(Math.ceil(COOLDOWN_MS / 1000));
-    AsyncStorage.setItem(COOLDOWN_KEY, String(until)).catch(() => {});
-  };
 
   const passScore =
     password.length === 0
@@ -200,10 +150,6 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
   };
 
   const submit = async () => {
-    if (secondsLeft > 0) {
-      return setError(`Please wait ${fmtCountdown(secondsLeft)} before trying again.`);
-    }
-
     const mail = email.trim();
     if (creating && !name.trim()) return setError('Enter your full name.');
     if (!validEmail(mail)) return setError('Enter a valid email address.');
@@ -216,12 +162,10 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
       if (creating) await signUp(mail, password, name.trim());
       else await signIn(mail, password);
       setBusy(false);
-      AsyncStorage.removeItem(COOLDOWN_KEY).catch(() => {});
       onDone();
     } catch (e) {
       setBusy(false);
-      startCooldown();
-      setError(`${e.message} Please wait 2 minutes before trying again.`);
+      setError(e.message);
     }
   };
 
@@ -284,7 +228,6 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
           <Text style={st.authWelcomeTitle}>{t.welcomeTitle}</Text>
           <Text style={st.authWelcomeSub}>{t.welcomeSub}</Text>
 
-          {/* 4-Language Selector */}
           <View
             style={{
               flexDirection: 'row',
@@ -350,7 +293,6 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
   }
 
   const hero = HERO_CONTENT[mode] || HERO_CONTENT.in;
-  const locked = busy || secondsLeft > 0;
 
   return (
     <KeyboardAvoidingView
@@ -506,24 +448,22 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
 
               <Pressable
                 onPress={submit}
-                disabled={locked}
+                disabled={busy}
                 accessibilityRole="button"
                 style={({ pressed }) => [
                   st.authPrimaryPill,
-                  locked && { opacity: 0.55 },
-                  pressed && !locked && { opacity: 0.9 },
+                  busy && { opacity: 0.55 },
+                  pressed && !busy && { opacity: 0.9 },
                 ]}
               >
                 <Text style={st.authPrimaryPillText}>
                   {busy
                     ? t.pleaseWait
-                    : secondsLeft > 0
-                      ? `${t.tryAgainIn} ${fmtCountdown(secondsLeft)}`
-                      : creating
-                        ? t.createAccount
-                        : t.signIn}
+                    : creating
+                      ? t.createAccount
+                      : t.signIn}
                 </Text>
-                {!locked && (
+                {!busy && (
                   <View style={st.authPillArrowCircle}>
                     <Ionicons name="arrow-forward" size={16} color={T.navy} />
                   </View>
