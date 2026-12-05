@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet, Btn, Chip, FadeBar, Note, s } from '../ui';
-import { HEADS, STATUS, STEPS, VULS, smsText } from '../constants';
+import { STATUS, STEPS, VULS, smsText } from '../constants';
 import { T, st } from './Styles';
 
 export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
@@ -32,7 +32,7 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
   const save = async () => {
     setSaving(true);
     try {
-      await onSave({ name, phone, head, vul, desc });
+      await onSave({ name, phone, head: head.trim(), vul, desc });
     } finally {
       setSaving(false);
     }
@@ -332,16 +332,15 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                 </Text>
 
                 <Text style={s.label}>People with you</Text>
-                <View style={s.chips}>
-                  {HEADS.map((item) => (
-                    <Chip
-                      key={item}
-                      label={item}
-                      on={head === item}
-                      onPress={() => setHead(item)}
-                    />
-                  ))}
-                </View>
+                <TextInput
+                  style={s.input}
+                  value={head}
+                  onChangeText={(txt) => setHead(txt.replace(/[^0-9]/g, ''))}
+                  keyboardType="number-pad"
+                  placeholder="Enter number of people (e.g., 4)"
+                  placeholderTextColor={T.muted}
+                  maxLength={3}
+                />
 
                 <Text style={s.label}>Anyone needing extra assistance?</Text>
                 <View style={s.chips}>
