@@ -256,7 +256,7 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                   borderColor: '#E8EAED',
                 }}
               >
-                <Text style={st.h2}>Your emergency details</Text>
+                <Text style={st.h2}>Your emergency details (Optional) </Text>
                 <Text style={[st.small, { marginTop: 4, marginBottom: 14 }]}>
                   Add details to help responders locate and assist you faster.
                 </Text>
