@@ -328,17 +328,31 @@ export const onlyNote = (only, barangayId = null) =>
 
 // ---------- actions both roles have ----------
 async function setReportStatus(id, status) {
-  await sb.from("reports").update({ status }).eq("id", id);
+  const { error } = await sb.from("reports").update({ status }).eq("id", id);
+  if (error) throw error;
 }
 
+// Validates and saves the new occupied occupant count for a shelter.
 async function updateShelter(id) {
-  await sb
+  const input = $(`#oc${id}`);
+  if (!input) return;
+
+  const maxCap = Number(input.max);
+  const nextOccupied = Number(input.value);
+
+  if (!Number.isInteger(nextOccupied) || nextOccupied < 0) {
+    throw new Error("Occupied count must be a whole number of 0 or higher.");
+  }
+  if (Number.isFinite(maxCap) && maxCap > 0 && nextOccupied > maxCap) {
+    throw new Error(`Occupied cannot exceed capacity (${maxCap}).`);
+  }
+
+  const { error } = await sb
     .from("shelters")
-    .update({
-      occupied: +$(`#oc${id}`).value,
-      updated_at: new Date().toISOString(),
-    })
+    .update({ occupied: nextOccupied })
     .eq("id", id);
+
+  if (error) throw error;
 }
 
 // Handles the Acknowledge / Rescued / Update buttons, then calls reload().
@@ -349,14 +363,29 @@ export function bindActions(reload, signal) {
     async (e) => {
       const reportBtn = e.target.closest("[data-id]");
       if (reportBtn) {
-        await setReportStatus(reportBtn.dataset.id, reportBtn.dataset.s);
-        return reload();
+        try {
+          await setReportStatus(reportBtn.dataset.id, reportBtn.dataset.s);
+          return reload();
+        } catch (err) {
+          alert(err.message || "Could not update report status.");
+        }
       }
 
       const shelterBtn = e.target.closest("[data-shelter]");
       if (shelterBtn) {
-        await updateShelter(shelterBtn.dataset.shelter);
-        return reload();
+        const shelterId = shelterBtn.dataset.shelter;
+        const input = $(`#oc${shelterId}`);
+        shelterBtn.disabled = true;
+        try {
+          await updateShelter(shelterId);
+          // Blur input so load() immediately refreshes with the saved value from Supabase
+          if (input) input.blur();
+          return reload();
+        } catch (err) {
+          alert(err.message || "Could not update shelter occupants.");
+        } finally {
+          shelterBtn.disabled = false;
+        }
       }
     },
     { signal },
