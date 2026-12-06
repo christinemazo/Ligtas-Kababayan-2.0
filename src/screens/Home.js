@@ -3,6 +3,7 @@ import {
   Keyboard,
   Pressable,
   ScrollView,
+  Switch,
   Text,
   TextInput,
   View,
@@ -597,8 +598,7 @@ export default function Home({
           },
         ]}
       >
-        <Pressable
-          onPress={toggleDark}
+        <View
           style={{
             flexDirection: 'row',
             alignItems: 'center',
@@ -611,7 +611,7 @@ export default function Home({
             marginTop: 16,
           }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
             <Ionicons name={dark ? 'moon' : 'sunny'} size={19} color={dark ? '#FBBF24' : T.navy} />
             <View>
               <Text style={{ fontSize: 14, fontWeight: '800', color: c.tx }}>
@@ -622,19 +622,15 @@ export default function Home({
               </Text>
             </View>
           </View>
-          <View
-            style={{
-              backgroundColor: c.priSoft,
-              paddingHorizontal: 10,
-              paddingVertical: 5,
-              borderRadius: 999,
-            }}
-          >
-            <Text style={{ color: c.pri, fontSize: 11.5, fontWeight: '800' }}>
-              {dark ? 'DARK' : 'LIGHT'}
-            </Text>
-          </View>
-        </Pressable>
+
+          <Switch
+            value={dark}
+            onValueChange={toggleDark}
+            trackColor={{ false: '#CBD5E1', true: c.pri }}
+            thumbColor={dark ? (T.white || '#FFFFFF') : '#F8FAFC'}
+            accessibilityLabel={t.appearanceMode}
+          />
+        </View>
 
         <View
           style={{
