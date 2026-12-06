@@ -3,6 +3,7 @@ import {
   Keyboard,
   Pressable,
   ScrollView,
+  Switch,
   Text,
   TextInput,
   View,
@@ -597,8 +598,7 @@ export default function Home({
           },
         ]}
       >
-        <Pressable
-          onPress={toggleDark}
+        <View
           style={{
             flexDirection: 'row',
             alignItems: 'center',
@@ -622,19 +622,14 @@ export default function Home({
               </Text>
             </View>
           </View>
-          <View
-            style={{
-              backgroundColor: c.priSoft,
-              paddingHorizontal: 10,
-              paddingVertical: 5,
-              borderRadius: 999,
-            }}
-          >
-            <Text style={{ color: c.pri, fontSize: 11.5, fontWeight: '800' }}>
-              {dark ? 'DARK' : 'LIGHT'}
-            </Text>
-          </View>
-        </Pressable>
+          <Switch
+            value={dark}
+            onValueChange={toggleDark}
+            trackColor={{ false: dark ? '#334155' : T.disabled, true: c.pri }}
+            thumbColor={T.white}
+            accessibilityLabel={t.appearanceMode}
+          />
+        </View>
 
         <View
           style={{
