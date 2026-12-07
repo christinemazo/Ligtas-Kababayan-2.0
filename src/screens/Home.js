@@ -12,7 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BottomSheet, Btn, ExecutiveModal, FadeBar, s, useLang, useTheme } from '../ui';
-import { LANGUAGES, STATUS, STEPS_BY_LANG } from '../constants';
+import { LANGUAGES, LEVELS_BY_LANG, STATUS, STEPS_BY_LANG } from '../constants';
 import { T, st } from './Styles';
 
 const VIEWBOX = '124.40,12.30,124.85,11.85';
@@ -68,6 +68,7 @@ function StatusBanner({ mine, onPress, onRescued }) {
   const { dark, c } = useTheme();
   const { lang, t } = useLang();
   const steps = STEPS_BY_LANG[lang] || STEPS_BY_LANG.en;
+  const levels = LEVELS_BY_LANG[lang] || LEVELS_BY_LANG.en;
   const [confirming, setConfirming] = useState(false);
   const [rescueModalOpen, setRescueModalOpen] = useState(false);
 
@@ -94,6 +95,19 @@ function StatusBanner({ mine, onPress, onRescued }) {
 
   const bg = failed ? c.sosSoft : sent ? c.okSoft : c.warnSoft;
   const accent = failed ? c.sos : sent ? c.ok : c.warn;
+
+  const waterItem = levels.find((item) => Number(item.k) === Number(mine.level));
+  const waterLabel = waterItem ? waterItem.n : mine.level ? `Level ${mine.level}` : '';
+  const peopleCount = String(mine.head ?? '').trim();
+  const vulList = Array.isArray(mine.vul) ? mine.vul.filter(Boolean) : [];
+  const fullName = String(mine.name ?? '').trim();
+  const phoneNum = String(mine.phone ?? '').trim();
+  const instructions = String(mine.desc ?? mine.descr ?? '').trim();
+  const contactLine = [fullName, phoneNum].filter(Boolean).join(' · ');
+
+  const hasReportSummary =
+    !failed &&
+    Boolean(waterLabel || peopleCount || vulList.length > 0 || contactLine || instructions);
 
   const runConfirmRescue = async () => {
     setRescueModalOpen(false);
@@ -160,6 +174,107 @@ function StatusBanner({ mine, onPress, onRescued }) {
                 minHeight: 38,
               }}
             />
+          </View>
+        )}
+
+        {hasReportSummary && (
+          <View
+            style={{
+              marginTop: 12,
+              paddingTop: 11,
+              borderTopWidth: 1,
+              borderTopColor: dark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.1)',
+              gap: 7,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.7, color: accent }}>
+                YOUR REPORT DETAILS
+              </Text>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: c.mut }}>
+                Tap to edit
+              </Text>
+            </View>
+
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {!!waterLabel && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 5,
+                    backgroundColor: c.sosSoft,
+                    borderWidth: 1,
+                    borderColor: c.sosRing,
+                    paddingHorizontal: 9,
+                    paddingVertical: 4,
+                    borderRadius: 999,
+                  }}
+                >
+                  <Ionicons name="water" size={12} color={c.sos} />
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: c.sos }}>
+                    {waterLabel}
+                  </Text>
+                </View>
+              )}
+
+              {!!peopleCount && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 5,
+                    backgroundColor: dark ? 'rgba(15, 23, 42, 0.55)' : 'rgba(255, 255, 255, 0.85)',
+                    borderWidth: 1,
+                    borderColor: c.bd,
+                    paddingHorizontal: 9,
+                    paddingVertical: 4,
+                    borderRadius: 999,
+                  }}
+                >
+                  <Ionicons name="people" size={12} color={c.tx} />
+                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: c.tx }}>
+                    {peopleCount} {Number(peopleCount) === 1 ? 'person' : 'people'}
+                  </Text>
+                </View>
+              )}
+
+              {vulList.map((tag) => (
+                <View
+                  key={tag}
+                  style={{
+                    backgroundColor: c.warnSoft,
+                    borderWidth: 1,
+                    borderColor: c.warning,
+                    paddingHorizontal: 9,
+                    paddingVertical: 4,
+                    borderRadius: 999,
+                  }}
+                >
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: c.warn }}>
+                    {tag}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            {!!contactLine && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Ionicons name="call-outline" size={14} color={c.mut} />
+                <Text style={{ flex: 1, fontSize: 12.5, fontWeight: '600', color: c.tx }}>
+                  {contactLine}
+                </Text>
+              </View>
+            )}
+
+            {!!instructions && (
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
+                <Ionicons name="document-text-outline" size={14} color={c.mut} style={{ marginTop: 2 }} />
+                <Text style={{ flex: 1, fontSize: 12.5, lineHeight: 17, color: c.tx }}>
+                  {instructions}
+                </Text>
+              </View>
+            )}
           </View>
         )}
       </Pressable>
@@ -518,7 +633,7 @@ export default function Home({
 
       <BottomSheet
         header={sheetHeader}
-        expandedRatio={mine ? 0.52 : 0.37}
+        expandedRatio={mine ? 0.62 : 0.37}
         collapsedHeight={158}
         startExpanded
       >
