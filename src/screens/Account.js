@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { sendResetCode, setNewPassword, signIn, signUp, verifyResetCode } from '../auth';
 import { LANGUAGES } from '../constants';
 import { useLang } from '../ui';
+import { PrivacyNoticeModal, PRIVACY_VERSION, usePrivacy } from '../PrivacyNotice';
 import { T, st } from './Styles';
 
 const APP_LOGO = require('../../assets/AppIcon2.png');
@@ -126,6 +127,9 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+  const [agreed, setAgreed] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const pv = usePrivacy();
 
   const creating = mode === 'up';
   const validEmail = (m) => /^\S+@\S+\.\S+$/.test(m);
@@ -147,6 +151,7 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
     setConfirmPass('');
     setCode('');
     setVerified(false);
+    setAgreed(false);
   };
 
   const submit = async () => {
@@ -155,11 +160,12 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
     if (!validEmail(mail)) return setError('Enter a valid email address.');
     if (password.length < 6) return setError('The password needs at least 6 characters.');
     if (creating && password !== confirmPass) return setError('Passwords do not match.');
+    if (creating && !agreed) return setError(pv.mustAgree);
 
     setError('');
     setBusy(true);
     try {
-      if (creating) await signUp(mail, password, name.trim());
+      if (creating) await signUp(mail, password, name.trim(), PRIVACY_VERSION);
       else await signIn(mail, password);
       setBusy(false);
       onDone();
@@ -470,6 +476,50 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
                 )}
               </Pressable>
 
+              {creating && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginTop: 12,
+                    paddingHorizontal: 14,
+                  }}
+                >
+                  <Pressable
+                    onPress={() => setAgreed((v) => !v)}
+                    hitSlop={8}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: agreed }}
+                  >
+                    <Ionicons
+                      name={agreed ? 'checkbox' : 'square-outline'}
+                      size={22}
+                      color={agreed ? T.green : T.muted}
+                    />
+                  </Pressable>
+                  <Text
+                    style={{
+                      flex: 1,
+                      marginLeft: 8,
+                      fontSize: 12,
+                      lineHeight: 18,
+                      color: T.muted,
+                      textAlign: 'center',
+                    }}
+                  >
+                    {pv.signUpCaption || 'By creating an account, you agree to our '}
+                    <Text
+                      onPress={() => setPrivacyOpen(true)}
+                      style={{ fontWeight: '700', color: T.navy }}
+                    >
+                      {pv.title}
+                    </Text>
+                    .
+                  </Text>
+                </View>
+              )}
+
               <View style={st.authBottomSwitch}>
                 <Text style={st.authBottomMuted}>
                   {creating ? 'Already have an account? ' : "Don't have an account? "}
@@ -594,6 +644,7 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
           )}
         </ScrollView>
       </View>
+      <PrivacyNoticeModal visible={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </KeyboardAvoidingView>
   );
 }

@@ -24,12 +24,19 @@ function check(error) {
 }
 
 // Registers an account with email confirmation enabled and stores fullName in user metadata.
-export async function signUp(email, password, fullName) {
+export async function signUp(email, password, fullName, privacyVersion) {
   const cleanEmail = email.trim().toLowerCase();
   const { data, error } = await sb.auth.signUp({
     email: cleanEmail,
     password,
-    options: { data: { full_name: fullName } },
+    options: {
+      data: {
+        full_name: fullName,
+        // record which version of the Privacy Notice the citizen accepted, and when
+        privacy_accepted_version: privacyVersion || null,
+        privacy_accepted_at: new Date().toISOString(),
+      },
+    },
   });
 
   if (error) {

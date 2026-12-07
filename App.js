@@ -7,7 +7,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import * as Crypto from 'expo-crypto';
 
-import { confirmRescued, getActiveReport, getStatus, submitReport, updateDetails } from './src/api';
+import {
+  confirmRescued,
+  deleteMyAccount,
+  getActiveReport,
+  getStatus,
+  submitReport,
+  updateDetails,
+} from './src/api';
 import { enqueue, startAutoFlush, updateQueued } from './src/queue';
 import { STRINGS, failKind } from './src/constants';
 import { sb } from './src/supabase';
@@ -367,6 +374,31 @@ export default function App() {
     }
   };
 
+  const handleDeleteAccount = async () => {
+    if (mineRef.current && !mineRef.current.error) {
+      toast('Finish your open SOS first (tap "I have been rescued"), then delete your account.');
+      return;
+    }
+    try {
+      await deleteMyAccount();
+    } catch (e) {
+      toast(
+        /request_ongoing/.test(e.message || '')
+          ? 'You still have an open SOS. Finish it first.'
+          : 'Could not delete the account. Check your internet and try again.'
+      );
+      return;
+    }
+    await AsyncStorage.multiRemove([activeKey(user.id), 'lk_profile', 'lk_queue', 'lk_loc']).catch(() => {});
+    await authSignOut().catch(() => {});
+    mineRef.current = null;
+    notifiedAckRef.current = null;
+    restoredForUserRef.current = null;
+    setMine(null);
+    setScr('home');
+    toast('Your account was deleted.');
+  };
+
   const handleRescued = async () => {
     if (!user || !mineRef.current) return;
     const m = mineRef.current;
@@ -494,6 +526,7 @@ export default function App() {
                   mine={mine?.userId === user.id ? mine : null}
                   user={user}
                   onSignOut={handleSignOut}
+                  onDeleteAccount={handleDeleteAccount}
                   loc={loc}
                   setLoc={setLoc}
                   pinnedManual={pinnedManual}

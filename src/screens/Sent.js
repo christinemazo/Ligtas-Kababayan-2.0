@@ -13,11 +13,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet, Btn, Chip, ExecutiveModal, FadeBar, Note, s, useLang, useTheme } from '../ui';
 import { STATUS, STEPS_BY_LANG, VULS, smsText } from '../constants';
 import { T, st } from './Styles';
+import { usePrivacy } from '../PrivacyNotice';
 
 export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
   const { dark, c } = useTheme();
   const { lang, t } = useLang();
   const steps = STEPS_BY_LANG[lang] || STEPS_BY_LANG.en;
+  const pv = usePrivacy();
 
   const [head, setHead] = useState(mine.head || '');
   const [vul, setVul] = useState(mine.vul || []);
@@ -342,6 +344,7 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                 />
 
                 <Text style={[s.label, { color: c.tx }]}>{t.extraAssistance}</Text>
+                <Text style={{ fontSize: 11.5, color: c.mut, marginBottom: 6 }}>{pv.sensitiveNote}</Text>
                 <View style={s.chips}>
                   {VULS.map((item) => (
                     <Chip

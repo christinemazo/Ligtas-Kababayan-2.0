@@ -4,12 +4,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet, FadeBar, useLang, useTheme } from '../ui';
 import { LEVELS_BY_LANG } from '../constants';
 import { T, st } from './Styles';
+import { usePrivacy } from '../PrivacyNotice';
 
 export default function Sos({ loc, onBack, onSend }) {
   const { dark, c } = useTheme();
   const { lang, t } = useLang();
   const levels = LEVELS_BY_LANG[lang] || LEVELS_BY_LANG.en;
   const [level, setLevel] = useState(0);
+  const pv = usePrivacy();
 
   const sheetHeader = (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
@@ -143,6 +145,8 @@ export default function Sos({ loc, onBack, onSend }) {
                 );
               })}
             </ScrollView>
+
+            <Text style={{ fontSize: 11.5, lineHeight: 16, color: c.mut, marginBottom: 8 }}>{pv.sosNote}</Text>
 
             <Pressable
               disabled={!level || !loc}
