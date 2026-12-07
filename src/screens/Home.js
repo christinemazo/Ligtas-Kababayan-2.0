@@ -13,6 +13,7 @@ import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BottomSheet, Btn, ExecutiveModal, FadeBar, s, useLang, useTheme } from '../ui';
 import { LANGUAGES, LEVELS_BY_LANG, STATUS, STEPS_BY_LANG } from '../constants';
+import { PrivacyNoticeModal, usePrivacy } from '../PrivacyNotice';
 import { T, st } from './Styles';
 
 const VIEWBOX = '124.40,12.30,124.85,11.85';
@@ -311,10 +312,14 @@ export default function Home({
 }) {
   const { dark, c, toggleDark } = useTheme();
   const { lang, setLang, t } = useLang();
+  const pv = usePrivacy();
+  const privacyTitle = t.privacyNotice || pv?.title || 'Privacy Notice';
+
   const displayName = user?.user_metadata?.full_name || user?.email || 'Citizen';
   const initial = displayName.trim().charAt(0).toUpperCase() || 'C';
 
   const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const [denied, setDenied] = useState(false);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState(false);
@@ -792,7 +797,39 @@ export default function Home({
             })}
           </View>
         </View>
+
+        <Pressable
+          onPress={() => {
+            setAccountModalOpen(false);
+            setPrivacyOpen(true);
+          }}
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            {
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: c.surface,
+              borderWidth: 1,
+              borderColor: c.bd,
+              borderRadius: 16,
+              padding: 14,
+              marginTop: 12,
+            },
+            pressed && s.pressed,
+          ]}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+            <Ionicons name="shield-checkmark-outline" size={19} color={c.pri} />
+            <Text style={{ fontSize: 14, fontWeight: '800', color: c.tx }}>
+              {privacyTitle}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={c.mut} />
+        </Pressable>
       </ExecutiveModal>
+
+      <PrivacyNoticeModal visible={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </View>
   );
 }

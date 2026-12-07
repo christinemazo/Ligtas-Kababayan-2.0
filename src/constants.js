@@ -27,6 +27,10 @@ export const STRINGS = {
     forgotPassword: 'Forgot password?',
     pleaseWait: 'PLEASE WAIT...',
     tryAgainIn: 'TRY AGAIN IN',
+    privacyNotice: 'Privacy Notice',
+    agreePrivacyPrefix: 'By creating an account, you agree to our ',
+    agreePrivacySuffix: '.',
+    mustAgreePrivacy: 'Please read and agree to the Privacy Notice before creating an account.',
 
     // Home
     searchPlaceholder: 'Search barangay, road, or landmark',
@@ -114,6 +118,10 @@ export const STRINGS = {
     forgotPassword: 'Nakalimot han password?',
     pleaseWait: 'ALAYON PAGHULAT...',
     tryAgainIn: 'SULAYI UTRO HA',
+    privacyNotice: 'Paisabwag ha Pribasiya',
+    agreePrivacyPrefix: 'Pinaagi han paghimo hin account, nauyon ka ha amon ',
+    agreePrivacySuffix: '.',
+    mustAgreePrivacy: 'Basaha ngan uyuni anay an Paisabwag ha Pribasiya antes maghimo hin account.',
 
     searchPlaceholder: 'Pamilnga an barangay, karsada, o lugar',
     evacShelters: 'Mga Evacuation Center',
@@ -197,6 +205,10 @@ export const STRINGS = {
     forgotPassword: 'Nakalimutan ang password?',
     pleaseWait: 'MAGHINTAY SANDALI...',
     tryAgainIn: 'SUBUKAN MULI SA',
+    privacyNotice: 'Abiso sa Privacy',
+    agreePrivacyPrefix: 'Sa paggawa ng account, sumasang-ayon ka sa aming ',
+    agreePrivacySuffix: '.',
+    mustAgreePrivacy: 'Pakibasa at sang-ayunan muna ang Abiso sa Privacy bago gumawa ng account.',
 
     searchPlaceholder: 'Maghanap ng barangay, kalsada, o landmark',
     evacShelters: 'Mga Evacuation Shelter',
@@ -280,6 +292,10 @@ export const STRINGS = {
     forgotPassword: 'Nakalimot sa password?',
     pleaseWait: 'PALIHUG PAGHULAT...',
     tryAgainIn: 'SULAYI PAG-USAB SA',
+    privacyNotice: 'Pahibalo sa Privacy',
+    agreePrivacyPrefix: 'Pinaagi sa paghimo og account, mouyon ka sa among ',
+    agreePrivacySuffix: '.',
+    mustAgreePrivacy: 'Palihog basaha ug uyoni una ang Pahibalo sa Privacy sa dili pa mohimo og account.',
 
     searchPlaceholder: 'Pangitaa ang barangay, dalan, o landmark',
     evacShelters: 'Mga Evacuation Shelter',

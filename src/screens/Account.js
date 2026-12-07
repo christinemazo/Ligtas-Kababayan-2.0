@@ -10,6 +10,33 @@ import { T, st } from './Styles';
 
 const APP_LOGO = require('../../assets/AppIcon2.png');
 
+const PRIVACY_BY_LANG = {
+  en: {
+    title: 'Privacy Notice',
+    signUpPrefix: 'By creating an account, you agree to our ',
+    signUpSuffix: '.',
+    mustAgree: 'Please read and agree to the Privacy Notice before creating an account.',
+  },
+  war: {
+    title: 'Paisabwag ha Pribasiya',
+    signUpPrefix: 'Pinaagi han paghimo hin account, nauyon ka ha amon ',
+    signUpSuffix: '.',
+    mustAgree: 'Basaha ngan uyuni anay an Paisabwag ha Pribasiya antes maghimo hin account.',
+  },
+  tl: {
+    title: 'Abiso sa Privacy',
+    signUpPrefix: 'Sa paggawa ng account, sumasang-ayon ka sa aming ',
+    signUpSuffix: '.',
+    mustAgree: 'Pakibasa at sang-ayunan muna ang Abiso sa Privacy bago gumawa ng account.',
+  },
+  ceb: {
+    title: 'Pahibalo sa Privacy',
+    signUpPrefix: 'Pinaagi sa paghimo og account, mouyon ka sa among ',
+    signUpSuffix: '.',
+    mustAgree: 'Palihog basaha ug uyoni una ang Pahibalo sa Privacy sa dili pa mohimo og account.',
+  },
+};
+
 function IconInput({
   icon,
   value,
@@ -131,6 +158,12 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const pv = usePrivacy();
 
+  const pvLang = PRIVACY_BY_LANG[lang] || PRIVACY_BY_LANG.en;
+  const privacyTitle = t.privacyNotice || pvLang.title || pv?.title || 'Privacy Notice';
+  const privacyPrefix = t.agreePrivacyPrefix ?? pvLang.signUpPrefix ?? pv?.signUpCaption ?? 'By creating an account, you agree to our ';
+  const privacySuffix = t.agreePrivacySuffix ?? pvLang.signUpSuffix ?? '.';
+  const mustAgreeMsg = t.mustAgreePrivacy || pvLang.mustAgree || pv?.mustAgree || 'Please read and agree to the Privacy Notice before creating an account.';
+
   const creating = mode === 'up';
   const validEmail = (m) => /^\S+@\S+\.\S+$/.test(m);
 
@@ -160,7 +193,7 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
     if (!validEmail(mail)) return setError('Enter a valid email address.');
     if (password.length < 6) return setError('The password needs at least 6 characters.');
     if (creating && password !== confirmPass) return setError('Passwords do not match.');
-    if (creating && !agreed) return setError(pv.mustAgree);
+    if (creating && !agreed) return setError(mustAgreeMsg);
 
     setError('');
     setBusy(true);
@@ -508,14 +541,14 @@ export default function Account({ onDone, onBack, initialMode = 'welcome' }) {
                       textAlign: 'center',
                     }}
                   >
-                    {pv.signUpCaption || 'By creating an account, you agree to our '}
+                    {privacyPrefix}
                     <Text
                       onPress={() => setPrivacyOpen(true)}
                       style={{ fontWeight: '700', color: T.navy }}
                     >
-                      {pv.title}
+                      {privacyTitle}
                     </Text>
-                    .
+                    {privacySuffix}
                   </Text>
                 </View>
               )}
