@@ -1,10 +1,5 @@
 // PrivacyNotice.js: Data Privacy Act (RA 10173) notice, shown at sign-up, on first launch
-// after an update, and from the account menu. Put this file in src/ (next to ui.js).
-//
-// IMPORTANT before the defense:
-//  1. Fill in the contact line (DPO / City DRRMO) in both languages.
-//  2. Make sure the retention period here (12 months) matches privacy.sql.
-//  3. Have a native speaker check Waray and Cebuano, then add them as `war` and `ceb`.
+
 import { ScrollView, Text, View } from 'react-native';
 import { ExecutiveModal, useLang, useTheme } from './ui';
 
