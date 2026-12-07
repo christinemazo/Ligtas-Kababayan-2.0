@@ -738,7 +738,7 @@ export default function Home({
                 {t.appearanceMode}
               </Text>
               <Text style={{ fontSize: 12, color: c.mut }}>
-                {dark ? 'Obsidian Dark Theme' : 'Daylight Light Theme'}
+                {dark ? 'Dark Theme' : 'Daylight Light Theme'}
               </Text>
             </View>
           </View>
