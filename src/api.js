@@ -30,22 +30,24 @@ export async function submitReport(report) {
   return Array.isArray(data) ? data[0] : data;
 }
 
-// Fetch the current status ('new' | 'ack' | 'done') of the signed-in citizen's own report.
-// Uses the get_report_status RPC: citizens cannot read the reports table directly (RLS),
-// so a plain select would always come back empty.
+// Fetch the current status ('new' | 'ack' | 'done') of a report by client_id.
 export async function getStatus(clientId) {
   if (!clientId) return null;
 
-  const { data, error } = await sb.rpc('get_report_status', { p_client_id: clientId });
+  const { data, error } = await sb
+    .from('reports')
+    .select('status')
+    .eq('client_id', clientId)
+    .maybeSingle();
 
   if (error) throw error;
-  return data ?? null;
+  return data?.status ?? null;
 }
 
 const mapRemoteReport = (row, userId) => ({
   clientId: row.client_id || row.id,
   id: row.report_code || row.code || String(row.id || '').slice(0, 8).toUpperCase(),
-  status: row.report_status || row.status || 'new',
+  status: row.status || 'new',
   level: Number(row.level || 1),
   lat: Number(row.lat || 0),
   lng: Number(row.lng || 0),
@@ -60,15 +62,33 @@ const mapRemoteReport = (row, userId) => ({
   userId,
 });
 
-// Recover the signed-in user's open ('new' or 'ack') SOS report, if any.
-// Uses the get_my_open_report RPC (security definer), so it works even though citizens
-// have no direct read access to the reports table.
-export async function getActiveReport(userId /*, knownClientId (no longer needed) */) {
+// Recover any open ('new' or 'ack') SOS report owned by the signed-in user.
+export async function getActiveReport(userId, knownClientId = null) {
   if (!userId) return null;
 
-  const { data, error } = await sb.rpc('get_my_open_report');
-  if (error || !Array.isArray(data) || data.length === 0) return null;
+  if (knownClientId) {
+    const { data: exact, error: exactErr } = await sb
+      .from('reports')
+      .select('*')
+      .eq('client_id', knownClientId)
+      .eq('user_id', userId)
+      .in('status', ['new', 'ack'])
+      .maybeSingle();
 
+    if (!exactErr && exact) {
+      return mapRemoteReport(exact, userId);
+    }
+  }
+
+  const { data, error } = await sb
+    .from('reports')
+    .select('*')
+    .eq('user_id', userId)
+    .in('status', ['new', 'ack'])
+    .order('created_at', { ascending: false })
+    .limit(1);
+
+  if (error || !Array.isArray(data) || data.length === 0) return null;
   return mapRemoteReport(data[0], userId);
 }
 
@@ -93,12 +113,13 @@ export async function updateDetails(clientId, details) {
 }
 
 // Mark an SOS as 'done' when the citizen confirms they have been rescued.
-// mark_report_rescued only works after an admin has acknowledged the report.
 export async function confirmRescued(clientId) {
-  if (!clientId) return;
+  if (!clientId) throw new Error('Missing SOS report reference.');
 
-  const { error } = await sb.rpc('mark_report_rescued', { p_client_id: clientId });
+  const { data, error } = await sb.rpc('confirm_rescued', { p_client_id: clientId });
   if (error) throw error;
+  if (data !== 'done') throw new Error('Could not mark report as rescued.');
+  return data;
 }
 
 // Load all evacuation centers ordered by name.
