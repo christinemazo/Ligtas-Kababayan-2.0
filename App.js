@@ -8,10 +8,10 @@ import NetInfo from '@react-native-community/netinfo';
 import * as Crypto from 'expo-crypto';
 
 import {
-  confirmRescued,
   deleteMyAccount,
   getActiveReport,
   getStatus,
+  markCitizenSafe,
   submitReport,
   updateDetails,
 } from './src/api';
@@ -53,9 +53,7 @@ export default function App() {
   const [msg, setMsg] = useState('');
   const mineRef = useRef(null);
   const notifiedAckRef = useRef(null);
-  // Only allow 'ack' for a given clientId once 'new' has been observed for that clientId
   const confirmedNewRef = useRef(new Set());
-  // Auto-open live status once per login session when an open SOS is restored
   const restoredForUserRef = useRef(null);
   const toastTimer = useRef(null);
   const sendingRef = useRef(false);
@@ -110,7 +108,6 @@ export default function App() {
   const patchMine = useCallback((clientId, patch) => {
     if (mineRef.current?.clientId !== clientId) return;
     const nextPatch = { ...patch };
-    // Never let a report jump straight to 'ack' before 'new' has been seen for this clientId
     if (nextPatch.status === 'ack' && !confirmedNewRef.current.has(clientId)) {
       nextPatch.status = 'new';
     }
@@ -143,7 +140,6 @@ export default function App() {
     return () => sub.remove();
   }, []);
 
-  // Restore this user's open SOS on startup or re-login and open Live Status once per session
   useEffect(() => {
     if (!userId) {
       setReady(true);
@@ -185,9 +181,13 @@ export default function App() {
           if (remote.status === 'ack') {
             notifiedAckRef.current = remote.clientId;
           }
-          mineRef.current = remote;
-          setMine(remote);
-          saveMine(remote);
+          mineRef.current = {
+            ...mineRef.current,
+            ...remote,
+            citizen_safe_at: remote.citizen_safe_at ?? mineRef.current?.citizen_safe_at ?? null,
+          };
+          setMine(mineRef.current);
+          saveMine(mineRef.current);
           if (restoredForUserRef.current !== userId) {
             restoredForUserRef.current = userId;
             setScr('sent');
@@ -257,7 +257,6 @@ export default function App() {
     setScr('shelters');
   };
 
-  // Sign out clears in-memory state ONLY, keeping lk_active_${userId} so re-login restores Live Status
   const handleSignOut = async () => {
     const m = mineRef.current;
     if (m && (m.sending || (!m.id && !m.error))) {
@@ -290,9 +289,9 @@ export default function App() {
       head: '',
       vul: [],
       desc: currentLoc.label || '',
+      citizen_safe_at: null,
     };
 
-    // Completely reset old SOS references for this fresh request
     notifiedAckRef.current = null;
     confirmedNewRef.current.delete(newClientId);
     await clearMineStorage(user.id);
@@ -399,31 +398,23 @@ export default function App() {
     toast('Your account was deleted.');
   };
 
+  // Notify admin that user marked themselves safe, and keep report open until admin confirms ('done')
   const handleRescued = async () => {
     if (!user || !mineRef.current) return;
     const m = mineRef.current;
+    const safeAt = new Date().toISOString();
 
-    // Immediately clear active SOS state so it disappears right away
-    mineRef.current = null;
-    notifiedAckRef.current = null;
-    confirmedNewRef.current.delete(m.clientId);
-    setMine(null);
-    setScr('home');
-    await clearMineStorage(user.id);
+    patchMine(m.clientId, { citizen_safe_at: safeAt });
 
     try {
       if (m.id) {
-        await confirmRescued(m.clientId);
+        await markCitizenSafe(m.clientId);
       } else {
-        const rawQ = await AsyncStorage.getItem('lk_queue');
-        if (rawQ) {
-          const filtered = JSON.parse(rawQ).filter((item) => item.clientId !== m.clientId);
-          await AsyncStorage.setItem('lk_queue', JSON.stringify(filtered));
-        }
+        await updateQueued(m.clientId, { citizen_safe_at: safeAt });
       }
-      toast('Glad you are safe! Your SOS has been marked as Rescued.');
-    } catch {
-      toast('Marked as Rescued on your device. You can request a new SOS anytime.');
+      toast('Admin notified that you are safe. Waiting for admin confirmation.');
+    } catch (e) {
+      toast(e?.message || 'Could not notify admin right now. Please try again.');
     }
   };
 
@@ -441,7 +432,7 @@ export default function App() {
 
   useEffect(() => NetInfo.addEventListener((state) => setOffline(state.isConnected === false)), []);
 
-  // Poll status strictly for the active report's clientId
+  // Poll status: only clears `mine` when admin confirms (`status === 'done'`)
   useEffect(() => {
     if (!user || !mine?.id || mine?.status === 'done') return;
     const id = mine.clientId;
@@ -459,7 +450,7 @@ export default function App() {
           setMine(null);
           clearMineStorage(user.id);
           setScr('home');
-          toast('Your SOS has been marked as Rescued.');
+          toast('Admin confirmed your rescue. Your SOS is now marked as Rescued.');
           return;
         }
 
@@ -469,7 +460,6 @@ export default function App() {
           return;
         }
 
-        // Only transition to 'ack' after 'new' has been confirmed for this exact clientId
         if (status === 'ack' && prevStatus === 'new' && confirmedNewRef.current.has(id)) {
           patchMine(id, { status: 'ack' });
           notifyRescuerOnTheWay(id);
