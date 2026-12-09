@@ -8,7 +8,6 @@ import NetInfo from '@react-native-community/netinfo';
 import * as Crypto from 'expo-crypto';
 
 import {
-  deleteMyAccount,
   getActiveReport,
   getStatus,
   markCitizenSafe,
@@ -373,31 +372,6 @@ export default function App() {
     }
   };
 
-  const handleDeleteAccount = async () => {
-    if (mineRef.current && !mineRef.current.error) {
-      toast('Finish your open SOS first (tap "I have been rescued"), then delete your account.');
-      return;
-    }
-    try {
-      await deleteMyAccount();
-    } catch (e) {
-      toast(
-        /request_ongoing/.test(e.message || '')
-          ? 'You still have an open SOS. Finish it first.'
-          : 'Could not delete the account. Check your internet and try again.'
-      );
-      return;
-    }
-    await AsyncStorage.multiRemove([activeKey(user.id), 'lk_profile', 'lk_queue', 'lk_loc']).catch(() => {});
-    await authSignOut().catch(() => {});
-    mineRef.current = null;
-    notifiedAckRef.current = null;
-    restoredForUserRef.current = null;
-    setMine(null);
-    setScr('home');
-    toast('Your account was deleted.');
-  };
-
   // Notify admin that user marked themselves safe, and keep report open until admin confirms ('done')
   const handleRescued = async () => {
     if (!user || !mineRef.current) return;
@@ -516,7 +490,6 @@ export default function App() {
                   mine={mine?.userId === user.id ? mine : null}
                   user={user}
                   onSignOut={handleSignOut}
-                  onDeleteAccount={handleDeleteAccount}
                   loc={loc}
                   setLoc={setLoc}
                   pinnedManual={pinnedManual}
