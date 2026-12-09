@@ -6,13 +6,10 @@
 -- 1. EXTENSIONS 
 -- =====================================================================
 create extension if not exists postgis;
+create extension if not exists pg_cron;
 
-alter database postgres set timezone to 'Asia/Manila';
-alter role authenticator set timezone to 'Asia/Manila';
 alter role anon          set timezone to 'Asia/Manila';
 alter role authenticated set timezone to 'Asia/Manila';
-alter role service_role  set timezone to 'Asia/Manila';
-alter role postgres      set timezone to 'Asia/Manila';
 
 -- =====================================================================
 -- 2. TABLES
@@ -68,7 +65,17 @@ create table if not exists reports (
   status      text not null default 'new' check (status in ('new', 'ack', 'done')),
   status_by   uuid references auth.users on delete set null,
   status_at   timestamptz,
-  created_at  timestamptz default now()
+  created_at  timestamptz default now(),
+  updated_at  timestamptz default now()
+);
+
+create table if not exists report_status_history (
+  id         bigint generated always as identity primary key,
+  report_id  bigint not null references reports(id) on delete cascade,
+  old_status text,
+  new_status text,
+  changed_by uuid references auth.users on delete set null,
+  changed_at timestamptz default now()
 );
 
 -- =====================================================================
@@ -80,12 +87,13 @@ create index        if not exists reports_queue_idx  on reports (barangay_id, st
 create index        if not exists reports_user_idx   on reports (user_id, created_at);
 
 -- =====================================================================
--- 4. SECURITY
+-- 4. SECURITY: ROW LEVEL SECURITY, HELPER FUNCTIONS, POLICIES, PRIVILEGES
 -- =====================================================================
-alter table barangays enable row level security;
-alter table admins    enable row level security;
-alter table shelters  enable row level security;
-alter table reports   enable row level security;
+alter table barangays             enable row level security;
+alter table admins                enable row level security;
+alter table shelters              enable row level security;
+alter table reports               enable row level security;
+alter table report_status_history enable row level security;
 
 create or replace function my_barangay()
 returns int language sql stable security definer set search_path = public as
@@ -116,6 +124,10 @@ drop policy if exists admin_read_reports on reports;
 create policy admin_read_reports on reports for select to authenticated
   using (barangay_id = my_barangay() or is_super());
 
+drop policy if exists citizen_read_own_reports on reports;
+create policy citizen_read_own_reports on reports for select to authenticated
+  using (user_id = (select auth.uid()));
+
 drop policy if exists admin_update_reports on reports;
 create policy admin_update_reports on reports for update to authenticated
   using (barangay_id = my_barangay() or is_super());
@@ -128,20 +140,40 @@ drop policy if exists super_insert_shelters on shelters;
 create policy super_insert_shelters on shelters for insert to authenticated
   with check (is_super());
 
+drop policy if exists super_delete_shelters on shelters;
+create policy super_delete_shelters on shelters for delete to authenticated
+  using (is_super());
+
+drop policy if exists admin_read_history on report_status_history;
+create policy admin_read_history on report_status_history for select to authenticated
+  using (exists (select 1 from reports r
+                  where r.id = report_status_history.report_id
+                    and (r.barangay_id = my_barangay() or is_super())));
+
+drop policy if exists history_citizen_read on report_status_history;
+create policy history_citizen_read on report_status_history for select to authenticated
+  using (exists (select 1 from reports r
+                  where r.id = report_status_history.report_id
+                    and r.user_id = (select auth.uid())));
+
 -- Table privileges (defense in depth: start from nothing, grant only what is needed)
-revoke all on barangays, admins, shelters, reports from anon, authenticated;
+revoke all on barangays, admins, shelters, reports, report_status_history from anon, authenticated;
 
 grant select on barangays to anon, authenticated;
 grant select on shelters  to anon, authenticated;
 grant select on admins    to authenticated;
 grant select on reports   to authenticated;
+grant select on report_status_history to authenticated;
 
 grant update (status, address)              on reports  to authenticated;
 grant update (occupied)                     on shelters to authenticated;
 grant insert (name, barangay_id, capacity)  on shelters to authenticated;
+grant delete                                on shelters to authenticated;
 grant usage, select on sequence shelters_id_seq to authenticated;
 
--- Triggers
+-- =====================================================================
+-- 5. TRIGGERS
+-- =====================================================================
 create or replace function stamp_report_status()
 returns trigger language plpgsql set search_path = public as $$
 begin
@@ -167,8 +199,33 @@ drop trigger if exists shelters_stamp_updated on shelters;
 create trigger shelters_stamp_updated before update on shelters
   for each row execute function stamp_shelter_updated();
 
+create or replace function touch_report_updated()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  new.updated_at := now();
+  return new;
+end $$;
+
+drop trigger if exists reports_touch on reports;
+create trigger reports_touch before update on reports
+  for each row execute function touch_report_updated();
+
+create or replace function log_report_status()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.status is distinct from old.status then
+    insert into report_status_history(report_id, old_status, new_status, changed_by)
+    values (new.id, old.status, new.status, (select auth.uid()));
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists reports_log_status on reports;
+create trigger reports_log_status after update of status on reports
+  for each row execute function log_report_status();
+
 -- =====================================================================
--- 5. REALTIME
+-- 6. REALTIME
 -- =====================================================================
 do $$ begin
   alter publication supabase_realtime add table reports;
@@ -176,7 +233,7 @@ exception when duplicate_object then null;
 end $$;
 
 -- =====================================================================
--- 6. CITIZEN FUNCTIONS
+-- 7. CITIZEN FUNCTIONS
 -- =====================================================================
 create or replace function submit_report(
   p_client_id uuid, p_level int, p_lat float8, p_lng float8,
@@ -239,17 +296,48 @@ language sql stable security definer set search_path = public as $$
    limit 1
 $$;
 
+create or replace function get_report_status(p_client_id uuid)
+returns text language sql stable security definer set search_path = public as
+$$ select status from reports where client_id = p_client_id and user_id = (select auth.uid()) $$;
+
+-- A citizen can close their own report only after responders have acknowledged it.
+create or replace function confirm_rescued(p_client_id uuid)
+returns text
+language plpgsql security definer set search_path = public as $$
+declare s text;
+begin
+  update reports
+     set status = 'done'
+   where client_id = p_client_id
+     and user_id = (select auth.uid())
+     and status = 'ack';
+
+  if not found then
+    raise exception 'not_updated';
+  end if;
+
+  select status into s
+    from reports
+   where client_id = p_client_id
+     and user_id = (select auth.uid());
+
+  return s;
+end $$;
+
 revoke all on function submit_report(uuid, int, float8, float8, text, text, text, text[], text) from public, anon;
 revoke all on function update_report_details(uuid, text, text, text, text[], text)               from public, anon;
 revoke all on function get_my_open_report()                                                      from public, anon;
+revoke all on function get_report_status(uuid)                                                   from public, anon;
+revoke all on function confirm_rescued(uuid)                                                     from public, anon;
 grant execute on function submit_report(uuid, int, float8, float8, text, text, text, text[], text) to authenticated;
 grant execute on function update_report_details(uuid, text, text, text, text[], text)               to authenticated;
 grant execute on function get_my_open_report()                                                      to authenticated;
+grant execute on function get_report_status(uuid)                                                   to authenticated;
+grant execute on function confirm_rescued(uuid)                                                     to authenticated;
 
 -- =====================================================================
--- 7. ADMIN FUNCTIONS 
+-- 8. ADMIN FUNCTIONS
 -- =====================================================================
-
 create or replace function add_admin(
   p_email        text,
   p_barangay     text default null,
@@ -286,6 +374,7 @@ end $$;
 
 revoke all on function add_admin(text, text, text, text, text) from public, anon, authenticated;
 
+-- Loads barangay boundaries from a GeoJSON FeatureCollection (used by import-barangays.mjs).
 create or replace function import_barangays(
   p_geojson jsonb, p_municipality text,
   p_name_key text default 'name', p_code_key text default null)
@@ -321,7 +410,7 @@ revoke all on function import_barangays(jsonb, text, text, text) from public, an
 grant execute on function import_barangays(jsonb, text, text, text) to service_role;
 
 -- =====================================================================
--- 8. PHILIPPINE TIME VIEWS
+-- 9. PHILIPPINE TIME VIEWS
 -- =====================================================================
 create or replace view reports_pht with (security_invoker = true) as
 select
@@ -343,3 +432,63 @@ from shelters;
 revoke all on reports_pht, shelters_pht from public, anon;
 grant select on reports_pht  to authenticated;
 grant select on shelters_pht to anon, authenticated;
+
+-- =====================================================================
+-- 10. PRIVACY: ACCOUNT DELETION AND DATA RETENTION
+-- =====================================================================
+create or replace function delete_my_account()
+returns void
+language plpgsql security definer set search_path = public, auth as $$
+declare uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'login_required'; end if;
+
+  if exists (select 1 from reports where user_id = uid and status <> 'done') then
+    raise exception 'request_ongoing';
+  end if;
+
+  if exists (select 1 from admins where user_id = uid) then
+    raise exception 'admin_account';
+  end if;
+
+  update reports
+     set name = '', phone = '', head = '', vul = '{}', descr = '', address = '',
+         user_id = null
+   where user_id = uid;
+
+  delete from auth.users where id = uid;
+end $$;
+
+revoke all on function delete_my_account() from public, anon;
+grant execute on function delete_my_account() to authenticated;
+
+create or replace function anonymize_old_reports(p_months int default 12)
+returns integer
+language plpgsql security definer set search_path = public as $$
+declare n integer;
+begin
+  update reports
+     set name = '', phone = '', head = '', vul = '{}', descr = '', address = '',
+         user_id = null,
+         lat = round(lat::numeric, 3),
+         lng = round(lng::numeric, 3)
+   where coalesce(status_at, created_at) < now() - make_interval(months => p_months)
+     and (name <> '' or phone <> '' or head <> '' or descr <> '' or address <> ''
+          or vul <> '{}' or user_id is not null);
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+revoke all on function anonymize_old_reports(int) from public, anon, authenticated;
+
+do $$
+begin
+  if exists (select 1 from cron.job where jobname = 'lk-anonymize-old-reports') then
+    perform cron.unschedule('lk-anonymize-old-reports');
+  end if;
+  perform cron.schedule(
+    'lk-anonymize-old-reports',
+    '0 19 * * *',
+    $cron$ select public.anonymize_old_reports(12) $cron$
+  );
+end $$;
