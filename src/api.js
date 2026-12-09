@@ -31,12 +31,10 @@ export async function submitReport(report) {
 }
 
 // Fetch the current status ('new' | 'ack' | 'done') of the signed-in citizen's own report.
-// Uses the get_report_status RPC: citizens cannot read the reports table directly (RLS),
-// so a plain select would always come back empty.
 export async function getStatus(clientId) {
   if (!clientId) return null;
 
-  const { data, error } = await sb.rpc('get_report_status', { p_client_id: clientId });
+  const { data, error } = await sb.rpc('get_report_status', { p_client_id: String(clientId) });
 
   if (error) throw error;
   return data ?? null;
@@ -54,6 +52,7 @@ const mapRemoteReport = (row, userId) => ({
   head: row.head || '',
   vul: Array.isArray(row.vul) ? row.vul : [],
   desc: row.descr || row.desc || '',
+  citizen_safe_at: row.citizen_safe_at || null,
   error: null,
   sending: false,
   createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
@@ -61,9 +60,7 @@ const mapRemoteReport = (row, userId) => ({
 });
 
 // Recover the signed-in user's open ('new' or 'ack') SOS report, if any.
-// Uses the get_my_open_report RPC (security definer), so it works even though citizens
-// have no direct read access to the reports table.
-export async function getActiveReport(userId /*, knownClientId (no longer needed) */) {
+export async function getActiveReport(userId) {
   if (!userId) return null;
 
   const { data, error } = await sb.rpc('get_my_open_report');
@@ -77,7 +74,7 @@ export async function updateDetails(clientId, details) {
   if (!clientId) throw new Error('Missing SOS report reference.');
 
   const { error } = await sb.rpc('update_report_details', {
-    p_client_id: clientId,
+    p_client_id: String(clientId),
     p_name: (details.name ?? details.full_name ?? '').trim(),
     p_phone: (details.phone ?? details.contact_number ?? '').trim(),
     p_head: (details.head ?? '').trim(),
@@ -92,12 +89,21 @@ export async function updateDetails(clientId, details) {
   if (error) throw error;
 }
 
+// Notify admin that the citizen marked themselves safe without closing the report until admin confirms.
+export async function markCitizenSafe(clientId) {
+  if (!clientId) return;
+
+  const { error } = await sb.rpc('mark_report_citizen_safe', {
+    p_client_id: String(clientId),
+  });
+  if (error) throw error;
+}
+
 // Mark an SOS as 'done' when the citizen confirms they have been rescued.
-// mark_report_rescued only works after an admin has acknowledged the report.
 export async function confirmRescued(clientId) {
   if (!clientId) return;
 
-  const { error } = await sb.rpc('mark_report_rescued', { p_client_id: clientId });
+  const { error } = await sb.rpc('mark_report_rescued', { p_client_id: String(clientId) });
   if (error) throw error;
 }
 

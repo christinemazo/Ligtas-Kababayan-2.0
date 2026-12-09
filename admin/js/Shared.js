@@ -75,6 +75,25 @@ function beep() {
   }
 }
 
+function notifyCitizenSafe(row) {
+  beep();
+  const label = row?.code || row?.client_id || row?.id || "SOS";
+  const who = row?.name ? ` (${row.name})` : "";
+  const msg = `${label}${who}: User clicked "I Have Been Rescued" — click Rescued to confirm.`;
+
+  let banner = document.getElementById("lk-safe-toast");
+  if (!banner) {
+    banner = document.createElement("div");
+    banner.id = "lk-safe-toast";
+    banner.style.cssText =
+      "position:fixed;right:18px;bottom:18px;z-index:9999;max-width:420px;padding:12px 15px;border-radius:10px;background:#0f291e;color:#bbf7d0;border:1px solid #22c55e;font-size:13px;font-weight:700;box-shadow:0 10px 26px rgba(0,0,0,.38);";
+    document.body.append(banner);
+  }
+  banner.textContent = msg;
+  clearTimeout(banner._t);
+  banner._t = setTimeout(() => banner.remove(), 6500);
+}
+
 // ---------- address lookup ----------
 // An address is saved on the report (reports.address) so it is only looked up once.
 const addrCache = new Map(); // report id -> address text found in this session
@@ -175,6 +194,12 @@ export function reportCard(r, { mapLink = false } = {}) {
   const head = r.head ? ` · ${esc(r.head)} people` : "";
   const vulnerable = r.vul.map((v) => `<span class="tag v">${esc(v)}</span>`).join("");
   const mapUrl = `https://www.google.com/maps?q=${r.lat},${r.lng}`;
+  const safeBadge =
+    r.citizen_safe_at && r.status !== "done"
+      ? `<p style="margin:8px 0;padding:7px 10px;border-radius:8px;background:rgba(34,197,94,0.14);border:1px solid #22c55e;color:#4ade80;font-weight:700;">
+           ✓ Citizen clicked "I Have Been Rescued"${r.citizen_safe_at ? ` (${esc(fmtTime(r.citizen_safe_at))})` : ""} — click Rescued to confirm
+         </p>`
+      : "";
   const ackButton =
     r.status === "new"
       ? `<button type="button" class="btn ack-btn" data-id="${r.id}" data-s="ack">
@@ -194,6 +219,7 @@ export function reportCard(r, { mapLink = false } = {}) {
       <p style="color:var(--tx)"><b>Address:</b> <span id="ad${r.id}">${esc(addrLabel(r))}</span></p>
       ${vulnerable}
       <p>${esc(r.name)} ${esc(r.phone)} ${esc(r.descr)}</p>
+      ${safeBadge}
       <p>${mapLink ? `<a href="#/map?focus=${r.id}">Show on map</a> · ` : ""}<a target="_blank" rel="noopener" href="${mapUrl}">Open in Google Maps</a> · ${coords(r)}</p>
       <div class="acts">
         ${ackButton}
@@ -396,13 +422,25 @@ export function bindActions(reload, signal) {
 // Calls reload() on new/changed reports (beeps on new ones) and every 30 s in case realtime drops.
 // Returns a function that stops everything.
 export function watch(reload) {
+  const seenSafe = new Set();
+
   const channel = sb
     .channel("reports")
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "reports" }, () => {
       beep();
       reload();
     })
-    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "reports" }, () => reload())
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "reports" }, (payload) => {
+      const next = payload?.new;
+      if (next?.citizen_safe_at && next?.status !== "done") {
+        const key = `${next.id}:${next.citizen_safe_at}`;
+        if (!seenSafe.has(key)) {
+          seenSafe.add(key);
+          notifyCitizenSafe(next);
+        }
+      }
+      reload();
+    })
     .subscribe();
   const timer = setInterval(reload, 30000);
 

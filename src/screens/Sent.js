@@ -48,6 +48,7 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
   const waiting = !sent && !mine.sending;
   const reached = STATUS.indexOf(mine.status);
   const isReceivedByAdmin = sent && !mine.sending && !mine.error && reached >= 1;
+  const citizenMarkedSafe = !!mine.citizen_safe_at;
   const sms = smsText(mine);
 
   const runConfirmRescue = async () => {
@@ -90,14 +91,16 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
           {statusTitle}
         </Text>
         <Text style={{ fontSize: 12, color: c.mut, marginTop: 2 }}>
-          {sent ? `Reference ID: ${mine.id} · ${t.swipeDownMap}` : t.swipeDownMap}
+          {sent
+            ? `Reference ID: ${mine.id}${citizenMarkedSafe ? ' · Safe reported (awaiting admin)' : ''} · ${t.swipeDownMap}`
+            : t.swipeDownMap}
         </Text>
       </View>
 
       {sent && !mine.error && (
         <View
           style={{
-            backgroundColor: isReceivedByAdmin ? c.okSoft : c.priSoft,
+            backgroundColor: citizenMarkedSafe || isReceivedByAdmin ? c.okSoft : c.priSoft,
             paddingHorizontal: 10,
             paddingVertical: 5,
             borderRadius: 999,
@@ -105,13 +108,13 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
         >
           <Text
             style={{
-              color: isReceivedByAdmin ? c.ok : c.pri,
+              color: citizenMarkedSafe || isReceivedByAdmin ? c.ok : c.pri,
               fontSize: 11,
               fontWeight: '800',
               letterSpacing: 0.5,
             }}
           >
-            {isReceivedByAdmin ? 'ACKNOWLEDGED' : 'LIVE'}
+            {citizenMarkedSafe ? 'SAFE REPORTED' : isReceivedByAdmin ? 'ACKNOWLEDGED' : 'LIVE'}
           </Text>
         </View>
       )}
@@ -210,14 +213,18 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                       justifyContent: 'center',
                     }}
                   >
-                    <Ionicons name="navigate" size={19} color={T.white} />
+                    <Ionicons name={citizenMarkedSafe ? 'notifications' : 'navigate'} size={19} color={T.white} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: c.ok, fontSize: 14.5, fontWeight: '800' }}>
-                      {t.rescuerBannerTitle}
+                      {citizenMarkedSafe
+                        ? 'Admin notified that you are safe · Waiting for admin confirmation'
+                        : t.rescuerBannerTitle}
                     </Text>
                     <Text style={{ color: c.tx, fontSize: 12.5, lineHeight: 18, marginTop: 2 }}>
-                      {t.rescuerBannerBody}
+                      {citizenMarkedSafe
+                        ? 'Your SOS stays open until an admin confirms and marks it Rescued.'
+                        : t.rescuerBannerBody}
                     </Text>
                   </View>
                 </View>
@@ -229,14 +236,24 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                     title={
                       confirming
                         ? 'Confirming rescue...'
-                        : isReceivedByAdmin
-                          ? t.iHaveBeenRescued
-                          : t.waitingAdminReceive
+                        : citizenMarkedSafe
+                          ? 'Safe Reported · Awaiting Admin'
+                          : isReceivedByAdmin
+                            ? t.iHaveBeenRescued
+                            : t.waitingAdminReceive
                     }
-                    onPress={() => isReceivedByAdmin && setRescueModalOpen(true)}
-                    disabled={confirming || !isReceivedByAdmin}
+                    onPress={() => isReceivedByAdmin && !citizenMarkedSafe && setRescueModalOpen(true)}
+                    disabled={confirming || !isReceivedByAdmin || citizenMarkedSafe}
                     style={{
-                      backgroundColor: isReceivedByAdmin ? c.ok : dark ? '#334155' : T.disabled,
+                      backgroundColor: citizenMarkedSafe
+                        ? dark
+                          ? '#334155'
+                          : T.disabled
+                        : isReceivedByAdmin
+                          ? c.ok
+                          : dark
+                            ? '#334155'
+                            : T.disabled,
                       borderRadius: 999,
                       minHeight: 48,
                     }}
@@ -297,7 +314,9 @@ export default function Sent({ mine, onSave, onRescued, onTryAgain, onHome }) {
                           },
                         ]}
                       >
-                        {step}
+                        {index === 2 && citizenMarkedSafe
+                          ? `${step} · Safe Reported (Awaiting Admin)`
+                          : step}
                       </Text>
                     </View>
                   );

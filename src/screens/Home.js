@@ -77,6 +77,7 @@ function StatusBanner({ mine, onPress, onRescued }) {
   const sent = !!mine.id;
   const reached = Math.max(0, STATUS.indexOf(mine.status));
   const isReceivedByAdmin = sent && !mine.sending && !failed && reached >= 1;
+  const citizenMarkedSafe = !!mine.citizen_safe_at;
 
   const title = failed
     ? 'SOS Not Sent'
@@ -91,7 +92,13 @@ function StatusBanner({ mine, onPress, onRescued }) {
   const sub = failed
     ? 'Tap for details'
     : sent
-      ? `Ref: ${mine.id}${isReceivedByAdmin ? ' · Responders acknowledged' : ''}`
+      ? `Ref: ${mine.id}${
+          citizenMarkedSafe
+            ? ' · Safe reported (awaiting admin)'
+            : isReceivedByAdmin
+              ? ' · Responders acknowledged'
+              : ''
+        }`
       : 'Waiting for connection';
 
   const bg = failed ? c.sosSoft : sent ? c.okSoft : c.warnSoft;
@@ -156,21 +163,50 @@ function StatusBanner({ mine, onPress, onRescued }) {
           </View>
         )}
 
+        {citizenMarkedSafe && !failed && mine.status !== 'done' && (
+          <View
+            style={{
+              marginTop: 10,
+              paddingVertical: 7,
+              paddingHorizontal: 10,
+              borderRadius: 10,
+              backgroundColor: c.priSoft,
+              borderWidth: 1,
+              borderColor: c.bd,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <Ionicons name="notifications-outline" size={14} color={c.pri} />
+            <Text style={{ flex: 1, fontSize: 12, fontWeight: '700', color: c.pri }}>
+              Admin notified that you are safe · Waiting for admin confirmation
+            </Text>
+          </View>
+        )}
+
         {!failed && mine.status !== 'done' && (
           <View style={{ marginTop: 12 }}>
             <Btn
               small
               title={
                 confirming
-                  ? 'Confirming...'
-                  : isReceivedByAdmin
-                    ? t.iHaveBeenRescued
-                    : t.waitingAdminReceive
+                  ? 'Notifying admin...'
+                  : citizenMarkedSafe
+                    ? 'Safe Reported · Awaiting Admin'
+                    : isReceivedByAdmin
+                      ? t.iHaveBeenRescued
+                      : t.waitingAdminReceive
               }
-              onPress={() => isReceivedByAdmin && setRescueModalOpen(true)}
-              disabled={confirming || !isReceivedByAdmin}
+              onPress={() => isReceivedByAdmin && !citizenMarkedSafe && setRescueModalOpen(true)}
+              disabled={confirming || !isReceivedByAdmin || citizenMarkedSafe}
               style={{
-                backgroundColor: isReceivedByAdmin ? c.ok : dark ? '#334155' : T.disabled,
+                backgroundColor:
+                  isReceivedByAdmin && !citizenMarkedSafe
+                    ? c.ok
+                    : dark
+                      ? '#334155'
+                      : T.disabled,
                 borderRadius: 999,
                 minHeight: 38,
               }}
